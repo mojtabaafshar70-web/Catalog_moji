@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Search, MapPin, Phone, ShoppingBag, Plus, Minus, Trash2, Send, ArrowUpRight, Store, BadgePercent, Camera, History, UserRound, LogOut, Check, MessageCircle, Star } from "lucide-react";
 import { rest, rpc } from "@/lib/supabase-client";
@@ -21,6 +21,7 @@ function PublicShop() {
   const [receiptDataByOrder,setReceiptDataByOrder]=useState<Record<string,string>>({}), [paymentConfirmedByOrder,setPaymentConfirmedByOrder]=useState<Record<string,boolean>>({}), [receiptProcessingId,setReceiptProcessingId]=useState<string|null>(null);
   const [requestName,setRequestName]=useState(""), [requestNote,setRequestNote]=useState(""), [requestImage,setRequestImage]=useState(""), [requestSent,setRequestSent]=useState(false), [requests,setRequests]=useState<any[]>([]);
   const [requestChats,setRequestChats]=useState<Record<string,any[]>>({}), [requestChatDrafts,setRequestChatDrafts]=useState<Record<string,string>>({}), [requestChatSending,setRequestChatSending]=useState<string|null>(null);
+  const requestChatsRef=useRef<Record<string,any[]>>({});
 
   useEffect(()=>{
     document.title = customer?.name ? `${customer.name} | ابزارآلات مجتبی` : "فروشگاه ابزارآلات مجتبی";
@@ -38,9 +39,12 @@ function PublicShop() {
       try {
         const saved=localStorage.getItem("hesabdar-customer-token");
         if(saved && saved.length>=32) {
-          const profile=await rpc("get_customer_profile",{p_access_token:saved});
-          const rows=await rpc("get_customer_orders",{p_access_token:saved});
-          if(alive && profile && profile.id) { setAccessToken(saved); setCustomer(profile); setName(profile.name||""); setPhone(profile.phone||""); setCity(profile.city||""); setAddress(profile.address||""); setOrders(rows||[]); }
+          const [profile,rows,requestRows]=await Promise.all([
+            rpc("get_customer_profile",{p_access_token:saved}),
+            rpc("get_customer_orders",{p_access_token:saved}),
+            rpc("get_customer_requests",{p_access_token:saved})
+          ]);
+          if(alive && profile && profile.id) { setAccessToken(saved); setCustomer(profile); setName(profile.name||""); setPhone(profile.phone||""); setCity(profile.city||""); setAddress(profile.address||""); setOrders(rows||[]); setRequests(requestRows||[]); }
         }
       } catch { /* stale token: start a fresh customer session */ }
       if(alive) setLoading(false);
@@ -70,10 +74,27 @@ function PublicShop() {
     finally{setRatingSavingId(null);}
   }
 
+  useEffect(()=>{requestChatsRef.current=requestChats},[requestChats]);
+
   useEffect(()=>{
     if(!accessToken) return;
     let alive=true;
-    const poll=async()=>{try{const rows=await rpc("get_customer_orders",{p_access_token:accessToken});if(alive)setOrders(rows||[])}catch{}};
+    const poll=async()=>{
+      try{
+        const [rows,requestRows]=await Promise.all([
+          rpc("get_customer_orders",{p_access_token:accessToken}),
+          rpc("get_customer_requests",{p_access_token:accessToken})
+        ]);
+        if(alive){setOrders(rows||[]);setRequests(requestRows||[]);}
+        const openRequestIds=Object.keys(requestChatsRef.current);
+        await Promise.all(openRequestIds.map(async requestId=>{
+          try{
+            const messages=await rpc("get_customer_request_messages",{p_access_token:accessToken,p_request_id:requestId});
+            if(alive)setRequestChats(v=>({...v,[requestId]:messages||[]}));
+          }catch{}
+        }));
+      }catch{}
+    };
     const id=window.setInterval(poll,10000);
     return()=>{alive=false;window.clearInterval(id)};
   },[accessToken]);
@@ -141,7 +162,7 @@ function PublicShop() {
     try{await navigator.clipboard.writeText(value);setError("شماره کارت کپی شد.");window.setTimeout(()=>setError(""),2200)}
     catch{setError("کپی خودکار در این مرورگر ممکن نیست؛ شماره کارت را دستی انتخاب کن.")}
   }
-  function resetCustomer(){localStorage.removeItem("hesabdar-customer-token");setAccessToken("");setCustomer(null);setOrders([]);setName("");setPhone("");setCity("");setAddress("");}
+  function resetCustomer(){localStorage.removeItem("hesabdar-customer-token");setAccessToken("");setCustomer(null);setOrders([]);setRequests([]);setRequestChats({});requestChatsRef.current={};setName("");setPhone("");setCity("");setAddress("");}
   function handleRequestImage(file?:File){if(!file)return;if(!file.type.startsWith("image/")){setError("فقط عکس قابل ارسال است.");return}if(file.size>500*1024){setError("برای ارسال مطمئن، حجم عکس باید کمتر از ۵۰۰ کیلوبایت باشد.");return}const r=new FileReader();r.onload=()=>setRequestImage(String(r.result||""));r.readAsDataURL(file);}
   async function loadRequestChat(requestId:string){if(!accessToken)return;try{const rows=await rpc("get_customer_request_messages",{p_access_token:accessToken,p_request_id:requestId});setRequestChats(v=>({...v,[requestId]:rows||[]}));}catch(e:any){setError(e?.message||"گفت‌وگو بارگذاری نشد.")}}
   async function sendRequestChat(requestId:string){const msg=(requestChatDrafts[requestId]||"").trim();if(!msg||!accessToken)return;setRequestChatSending(requestId);try{await rpc("send_customer_request_message",{p_access_token:accessToken,p_request_id:requestId,p_message:msg});setRequestChatDrafts(v=>({...v,[requestId]:""}));await loadRequestChat(requestId);}catch(e:any){setError(e?.message||"ارسال پیام انجام نشد.")}finally{setRequestChatSending(null)}}
