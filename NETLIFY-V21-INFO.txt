@@ -1,0 +1,7 @@
+نسخه آماده استقرار Netlify - نسخه ۲۱
+Build command: npm run build
+Publish directory: dist/client
+TanStack Start SSR با Netlify adapter
+GEMINI_API_KEY باید در Environment Variables تنظیم شود.
+کلید محرمانه داخل فایل قرار داده نشده است.
+این بسته برای Import پروژه در Netlify است، نه Netlify Drop/drag-and-drop.
