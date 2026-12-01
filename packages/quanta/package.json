@@ -1,0 +1,23 @@
+{
+  "name": "@higgsfield/quanta",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": ["**/*.css"],
+  "files": ["ai", "src"],
+  "dependencies": {
+    "@base-ui/react": "1.5.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "exports": {
+    "./tailwind.css": "./src/css/tailwind/index.css",
+    "./theme.css": "./src/css/theme/index.css",
+    "./primitives.css": "./src/css/primitives/index.css",
+    "./runtime": "./src/runtime/index.ts",
+    "./*": "./src/components/*/index.ts",
+    "./package.json": "./package.json"
+  }
+}
