@@ -1,0 +1,21 @@
+{
+  "name": "@higgsfield/fnf",
+  "version": "0.0.0",
+  "private": true,
+  "sideEffects": ["./src/media/errors.ts"],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./jobs": "./src/jobs/index.ts",
+    "./client": "./src/client/index.ts",
+    "./media": "./src/media/index.ts",
+    "./profile": "./src/profile/index.ts",
+    "./observability": "./src/observability/index.ts",
+    "./workflow-platform": "./src/workflow-platform/index.ts",
+    "./errors": "./src/errors.ts",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "zod": "^4.0.0"
+  }
+}
