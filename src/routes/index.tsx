@@ -24,6 +24,9 @@ import {
   LayoutDashboard,
   Menu,
   MessageCircle,
+  Mic,
+  Volume2,
+  VolumeX,
   MoreHorizontal,
   Palette,
   Percent,
@@ -232,6 +235,9 @@ function Dashboard() {
     [appearance, setAppearance] = useState<"light" | "dark">("light"),
     [neon, setNeon] = useState(false),
     [message, setMessage] = useState(""),
+    [voiceListening, setVoiceListening] = useState(false),
+    [voiceReplies, setVoiceReplies] = useState(true),
+    [voiceError, setVoiceError] = useState(""),
     [assistantDrafts, setAssistantDrafts] = useState<AssistantDraft[]>([]),
     [chat, setChat] = useState([
       {
@@ -325,6 +331,7 @@ function Dashboard() {
     [importFrom, setImportFrom] = useState(""),
     [importTo, setImportTo] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const speechRecognitionRef = useRef<any>(null);
   const authSessionRef = useRef<any>(null);
   const cloudProductsLoadedRef = useRef(false);
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
@@ -948,6 +955,12 @@ function Dashboard() {
           const requests = await rest(`/rest/v1/customer_product_requests?select=id,customer_id,product_name,note,image_data,status,manager_note,created_at,reviewed_at&order=created_at.desc`, {}, token);
           if (alive) setCloudRequests(requests || []);
         } catch (e:any) { console.warn("customer request refresh failed", e); }
+        if (requestChatOpen) {
+          try {
+            const messages = await rest(`/rest/v1/customer_product_request_messages?select=id,sender_role,message,created_at&request_id=eq.${requestChatOpen}&order=created_at.asc`, {}, token);
+            if (alive) setRequestChatMessages(v => ({ ...v, [requestChatOpen]: messages || [] }));
+          } catch (e:any) { console.warn("open request chat refresh failed", e); }
+        }
       }
       try { setWebProductRequests(JSON.parse(localStorage.getItem("hesabdar-shop-product-requests") || "[]")); } catch { setWebProductRequests([]); }
       loading = false;
@@ -955,7 +968,7 @@ function Dashboard() {
     void loadOrders(false);
     const pollId = window.setInterval(() => { void loadOrders(true); }, 10000);
     return () => { alive = false; window.clearInterval(pollId); };
-  }, [authReady, authUser, notifyOrders, ordersRefreshKey, cardDetailsLoaded]);
+  }, [authReady, authUser, notifyOrders, ordersRefreshKey, cardDetailsLoaded, requestChatOpen]);
   const titles: Record<Page, string> = {
     home: "حسابدار ابزار",
     sales: "فروش کالا",
@@ -972,6 +985,52 @@ function Dashboard() {
     tina: "دستیار هوشمند تینا",
     settings: "تنظیمات و ظاهر برنامه",
   };
+  function speakTina(text: string) {
+    if (!voiceReplies || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "fa-IR";
+    utterance.rate = 0.96;
+    const persianVoice = window.speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith("fa"));
+    if (persianVoice) utterance.voice = persianVoice;
+    window.speechSynthesis.speak(utterance);
+  }
+
+  function startTinaVoiceInput() {
+    const browserWindow = window as any;
+    const Recognition = browserWindow.SpeechRecognition || browserWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceError("تشخیص گفتار در این مرورگر پشتیبانی نمی‌شود. لطفاً از Chrome اندروید استفاده کن.");
+      return;
+    }
+    try {
+      speechRecognitionRef.current?.stop();
+      const recognition = new Recognition();
+      recognition.lang = "fa-IR";
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.onstart = () => { setVoiceListening(true); setVoiceError(""); };
+      recognition.onresult = (event: any) => {
+        const transcript = event.results?.[0]?.[0]?.transcript?.trim() || "";
+        if (transcript) setMessage(transcript);
+      };
+      recognition.onerror = (event: any) => {
+        setVoiceError(event?.error === "not-allowed" ? "دسترسی میکروفون داده نشده است." : "تشخیص صدا انجام نشد؛ دوباره امتحان کن.");
+      };
+      recognition.onend = () => setVoiceListening(false);
+      speechRecognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setVoiceListening(false);
+      setVoiceError("شروع میکروفون انجام نشد. مجوز میکروفون مرورگر را بررسی کن.");
+    }
+  }
+
+  function stopTinaVoiceInput() {
+    try { speechRecognitionRef.current?.stop(); } catch {}
+    setVoiceListening(false);
+  }
+
   async function sendChat() {
     if (!message.trim()) return;
     const m = message.trim();
@@ -991,17 +1050,13 @@ function Dashboard() {
       if (!drafts.length) drafts = basic;
     }
     setAssistantDrafts(drafts);
-    setChat((c) => [
-      ...c,
-      {
-        role: "assistant",
-        text: drafts.length
-          ? `این رویدادها را تشخیص دادم. قبل از تأیید، مبلغ، تاریخ و حساب هرکدام را بررسی کن؛ هنوز چیزی ثبت نشده است.${aiConfigured ? "" : " برای فهم آزاد و تشخیص همه نوع رویداد، کلید هوش مصنوعی باید در تنظیمات سایت فعال شود؛ فعلاً تشخیص ساده فروش و خرید هم در دسترس است."}`
-          : aiConfigured
-            ? "از پیام، رویداد مالی قابل اتکایی استخراج نشد. لطفاً مبلغ، نوع رویداد و تاریخ را روشن‌تر بنویس؛ هیچ مبلغی را حدس نمی‌زنم."
-            : "کلید هوش مصنوعی هنوز روی سایت فعال نیست و از این پیام هم الگوی ساده و مطمئنی پیدا نکردم. برای فعال شدن درک آزاد رویدادها باید کلید Gemini را در تنظیمات سایت ثبت کنیم.",
-      },
-    ]);
+    const assistantText = drafts.length
+      ? `این رویدادها را تشخیص دادم. قبل از تأیید، مبلغ، تاریخ و حساب هرکدام را بررسی کن؛ هنوز چیزی ثبت نشده است.${aiConfigured ? "" : " برای فهم آزاد و تشخیص همه نوع رویداد، کلید هوش مصنوعی باید در تنظیمات سایت فعال شود؛ فعلاً تشخیص ساده فروش و خرید هم در دسترس است."}`
+      : aiConfigured
+        ? "از پیام، رویداد مالی قابل اتکایی استخراج نشد. لطفاً مبلغ، نوع رویداد و تاریخ را روشن‌تر بنویس؛ هیچ مبلغی را حدس نمی‌زنم."
+        : "کلید هوش مصنوعی هنوز روی سایت فعال نیست و از این پیام هم الگوی ساده و مطمئنی پیدا نکردم. برای فعال شدن درک آزاد رویدادها باید کلید Gemini را در تنظیمات سایت ثبت کنیم.";
+    setChat((c) => [...c, { role: "assistant", text: assistantText }]);
+    speakTina(assistantText);
   }
   async function confirmAssistantEntries() {
     if (!assistantDrafts.length) return;
@@ -2113,10 +2168,17 @@ function Dashboard() {
                   }}
                   placeholder="مثلاً: امروز ۴ میلیون فروش نقدی داشتم..."
                 />
+                <button className="send-button" onClick={voiceListening ? stopTinaVoiceInput : startTinaVoiceInput} aria-label={voiceListening ? "توقف ضبط صدا" : "صحبت با تینا"} title={voiceListening ? "توقف ضبط صدا" : "صحبت با تینا"}>
+                  <Mic size={18} />
+                </button>
+                <button className="send-button" onClick={() => setVoiceReplies(v => !v)} aria-label={voiceReplies ? "خاموش کردن پاسخ صوتی" : "روشن کردن پاسخ صوتی"} title={voiceReplies ? "پاسخ صوتی روشن" : "پاسخ صوتی خاموش"}>
+                  {voiceReplies ? <Volume2 size={18} /> : <VolumeX size={18} />}
+                </button>
                 <button className="send-button" onClick={sendChat}>
                   <Send size={18} />
                 </button>
               </div>
+              {voiceError && <p className="prototype-note" role="status">{voiceError}</p>}
               <p className="prototype-note">
                 <ShieldCheck size={14} /> تینا پیش از ثبت، جزئیات هر عملیات را برای تأیید تو نمایش می‌دهد. اگر اطلاعاتی مبهم باشد، از تو سؤال می‌پرسد و حدس نمی‌زند.
               </p>
