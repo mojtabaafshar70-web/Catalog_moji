@@ -1079,17 +1079,15 @@ function Dashboard() {
     setMessage("");
     setChat((c) => [...c, { role: "user", text: m }]);
     let drafts: AssistantDraft[] = [];
-    let aiConfigured = false;
-    try {
-      const result = await understandFinancialMessage({ data: { message: m, today: todayISO() } });
-      aiConfigured = result.configured;
-      if (result.ok) drafts = result.events;
-    } catch {
-      /* The local parser remains available for basic sales and purchases. */
-    }
-    if (!aiConfigured || !drafts.length) {
-      const basic = parseFinancialMessage(m);
-      if (!drafts.length) drafts = basic;
+    const needsFinancialParsing = /(فروش|خرید|هزینه|پرداخت|دریافت|بدهی|طلب|مرجوع|موجودی|تسویه|فاکتور|نقدی|کارت.?خوان|کارت فروشگاه|پول داد|برداشت)/.test(m);
+    if (needsFinancialParsing) {
+      try {
+        const result = await understandFinancialMessage({ data: { message: m, today: todayISO() } });
+        if (result.ok) drafts = result.events;
+      } catch {
+        /* Fall back to the local parser for basic financial entries. */
+      }
+      if (!drafts.length) drafts = parseFinancialMessage(m);
     }
     setAssistantDrafts(drafts);
     let assistantText = "";
@@ -1100,9 +1098,9 @@ function Dashboard() {
         const reply = await chatWithTina({ data: { message: m, today: todayISO() } });
         assistantText = reply.ok
           ? reply.text
-          : "الان نتونستم به سرویس هوش مصنوعی وصل بشم. لطفاً کمی بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده.";
+          : "الان نتونستم پاسخ هوشمند بگیرم. لطفاً کمی بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده.";
       } catch {
-        assistantText = "در ارتباط با سرویس هوش مصنوعی مشکلی پیش اومد. دوباره امتحان کن؛ هیچ اطلاعاتی ثبت نشده.";
+        assistantText = "ارتباط تینا با هوش مصنوعی قطع شد. دوباره امتحان کن؛ هیچ اطلاعاتی ثبت نشده.";
       }
     }
     setChat((c) => [...c, { role: "assistant", text: assistantText }]);
@@ -2162,50 +2160,6 @@ function Dashboard() {
                   </div>
                 </div>
               )}
-              <div className="suggestion-row">
-                <button onClick={() => setMessage("امروز ۳ میلیون فروش نقدی داشتم و ۲ میلیون هم با کارت‌خوان فروختم")}>فروش نقدی و کارت‌خوان</button>
-                <button onClick={() => setMessage("امروز ۱ میلیون بابت هزینه مغازه از کارت فروشگاه پرداخت کردم")}>ثبت هزینه مغازه</button>
-                <button onClick={() => setMessage("یک قفل کتابی فروخته‌شده برگشت خورد؛ ۳۰۰ هزار تومان از کارت فروشگاه به مشتری پس دادم، تعداد ۱ عدد")}>ثبت مرجوعی کالا</button>
-                <button
-                  onClick={() => {
-                    setKind("out");
-                    setActivityTag("هزینه مغازه");
-                    setAccountSource("card");
-                    setTitle("");
-                    setAmount("");
-                    setActivityDetail("");
-                    setActivityDate(todayISO());
-                    setShowAdd(true);
-                  }}
-                >
-                  <Wallet size={14} /> ثبت پرداخت / هزینه با تینا
-                </button>
-                <button
-                  onClick={() => {
-                    setInvoiceType("purchase");
-                    fileRef.current?.click();
-                  }}
-                >
-                  <FileImage size={14} /> عکس فاکتور خرید
-                </button>
-                <button
-                  onClick={() => {
-                    setInvoiceType("sale");
-                    fileRef.current?.click();
-                  }}
-                >
-                  <FileImage size={14} /> عکس فاکتور فروش
-                </button>
-                {[
-                  "فروش امروز رو ثبت کن",
-                  "خرید جدید از تأمین‌کننده",
-                  "مرتضی ۲ میلیون پرداخت کرد",
-                ].map((s) => (
-                  <button key={s} onClick={() => setMessage(s)}>
-                    {s}
-                  </button>
-                ))}
-              </div>
               <div className="chat-composer">
                 <textarea
                   value={message}
