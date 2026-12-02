@@ -88,3 +88,47 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
       return { ok: false as const, configured: true as const, events: [] };
     }
   });
+
+
+const chatInputSchema = z.object({
+  message: z.string().min(1).max(5000),
+  today: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+});
+
+export const chatWithTina = createServerFn({ method: "POST" })
+  .validator(chatInputSchema)
+  .handler(async ({ data }) => {
+    const apiKey = bindings().GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+    if (!apiKey) return { ok: false as const, text: "" };
+
+    const prompt = `تو تینا هستی، دستیار فارسی‌زبان و صمیمی فروشگاه ابزارآلات مجتبی. امروز ${data.today} است.
+وظیفه اصلی تو گفت‌وگوی طبیعی و آزاد است، نه اینکه هر پیام را حتماً به سند مالی تبدیل کنی.
+به سلام، احوال‌پرسی، سؤال درباره توانایی‌ها و پرسش‌های عمومی، مستقیم و طبیعی جواب بده.
+اگر کاربر پرسید آیا می‌توانی فروش‌ها یا خریدها را ثبت کنی، روشن بگو بله؛ می‌تواند اطلاعات را محاوره‌ای بگوید و تو پیش‌نمایش می‌سازی، اما هیچ چیز بدون تأیید صریح او ثبت نمی‌شود.
+اگر پیام درباره فروش، خرید، هزینه، دریافت، پرداخت، بدهی، موجودی یا فاکتور است ولی مبلغ/تاریخ/حساب یا جزئیات لازم ناقص است، دقیقاً فقط سؤال لازم را بپرس؛ عدد یا تاریخ نساز.
+اگر پیام مبهم است، سؤال روشن‌کننده بپرس. ادعا نکن چیزی ثبت شده یا بررسی شده مگر اینکه ابزار آن را انجام داده باشد.
+پاسخ کوتاه، گرم، فارسی و محاوره‌ای باشد. از عبارت‌های تکراری مثل «رویداد مالی قابل استخراج نشد» برای گفت‌وگوی عادی استفاده نکن.
+پیام کاربر: ${data.message}`;
+    try {
+      const response = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        {
+          method: "POST",
+          signal: AbortSignal.timeout(20_000),
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.45, maxOutputTokens: 350 },
+          }),
+        },
+      );
+      if (!response.ok) return { ok: false as const, text: "" };
+      const payload = (await response.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
+      return text ? { ok: true as const, text } : { ok: false as const, text: "" };
+    } catch {
+      return { ok: false as const, text: "" };
+    }
+  });
