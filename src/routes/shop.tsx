@@ -13,7 +13,7 @@ const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
 const normalizePhone = (s:string) => s.replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/\s/g,"");
 function token(): string { const bytes=new Uint8Array(32); crypto.getRandomValues(bytes); return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join(""); }
 function PublicShop() {
-  const [products,setProducts]=useState<ShopProduct[]>([]), [query,setQuery]=useState(""), [cart,setCart]=useState<CartLine[]>([]);
+  const [products,setProducts]=useState<ShopProduct[]>([]), [query,setQuery]=useState(""), [cart,setCart]=useState<CartLine[]>([]), [selectedCategory,setSelectedCategory]=useState("همه محصولات"), [categoryMenuOpen,setCategoryMenuOpen]=useState(false);
   const [ratingSummaries,setRatingSummaries]=useState<Record<string,ProductRating>>({}), [ratingSavingId,setRatingSavingId]=useState<string|null>(null);
   const [name,setName]=useState(""), [phone,setPhone]=useState(""), [city,setCity]=useState(""), [address,setAddress]=useState(""), [note,setNote]=useState("");
   const [customer,setCustomer]=useState<Customer|null>(null), [orders,setOrders]=useState<Order[]>([]), [accessToken,setAccessToken]=useState("");
@@ -99,7 +99,8 @@ function PublicShop() {
     return()=>{alive=false;window.clearInterval(id)};
   },[accessToken]);
 
-  const visible=useMemo(()=>products.filter(p=>p.stock>0&&p.name.toLocaleLowerCase("fa").includes(query.trim().toLocaleLowerCase("fa"))),[products,query]);
+  const catalogCategories=useMemo(()=>Array.from(new Set(products.filter(p=>p.stock>0).map(p=>p.category||"سایر"))).sort((a,b)=>a.localeCompare(b,"fa")),[products]);
+  const visible=useMemo(()=>products.filter(p=>p.stock>0&&(selectedCategory==="همه محصولات"||p.category===selectedCategory)&&p.name.toLocaleLowerCase("fa").includes(query.trim().toLocaleLowerCase("fa"))).sort((a,b)=>a.name.localeCompare(b.name,"fa")),[products,query,selectedCategory]);
   const price=(p:ShopProduct)=>{const active=(p.discount||0)>0&&!!p.discountUntil&&p.discountUntil>=new Date().toISOString().slice(0,10);return Math.round(p.sell*(active?(100-(p.discount||0))/100:1));};
   const total=cart.reduce((s,x)=>s+x.qty*price(x.product),0);
   function add(p:ShopProduct,delta:number){setCart(old=>{const current=old.find(x=>x.product.id===p.id)?.qty||0;const next=Math.max(0,Math.min(p.stock,current+delta));return next?[...old.filter(x=>x.product.id!==p.id),{product:p,qty:next}]:old.filter(x=>x.product.id!==p.id);});}
@@ -190,6 +191,15 @@ function PublicShop() {
           <span>انواع ابزار آلات دستی</span>
         </div>
       </div>
+    </section>
+    <section className="shop-category-selector" aria-label="دسته‌بندی محصولات">
+      <button type="button" className="shop-category-button" onClick={()=>setCategoryMenuOpen(v=>!v)} aria-expanded={categoryMenuOpen}>
+        <span>دسته‌بندی محصولات</span><span className="shop-category-current">{selectedCategory}</span><span aria-hidden="true">⌄</span>
+      </button>
+      {categoryMenuOpen&&<div className="shop-category-menu">
+        <button type="button" className={selectedCategory==="همه محصولات"?"selected":""} onClick={()=>{setSelectedCategory("همه محصولات");setCategoryMenuOpen(false)}}>همه محصولات</button>
+        {catalogCategories.map(category=><button type="button" key={category} className={selectedCategory===category?"selected":""} onClick={()=>{setSelectedCategory(category);setCategoryMenuOpen(false)}}>{category}</button>)}
+      </div>}
     </section>
     {customer&&<section className="shop-welcome"><b>سلام {customer.name} 👋</b><p>این مرورگر مشتری شما را به خاطر می‌سپارد و سوابق سفارش‌ها و درخواست‌ها فقط برای همین مشتری قابل مشاهده است.</p><div className="shop-order-history"><button className="btn btn-outline" onClick={refreshHistory}><History size={16}/> مشاهده سوابق سفارش</button><button className="btn btn-outline" onClick={resetCustomer}><LogOut size={16}/> خروج از حساب مشتری</button></div></section>}
     <section className="shop-welcome"><span>فروشگاه آنلاین ابزار و یراق</span><h2>هر ابزاری که لازم داری، همین‌جا پیداش کن</h2><p>محصولات رو ببین، به سبد خرید اضافه کن و سفارش رو برای ما بفرست.</p></section>
