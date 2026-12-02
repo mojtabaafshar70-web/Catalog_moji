@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { extractInvoice } from "@/lib/api/invoice-ocr.functions";
 import { getUser, loadSession, refreshSession, requestPasswordReset, updatePassword, rest, rpc, signIn, signOut, signUp, uploadProductImage } from "@/lib/supabase-client";
-import { understandFinancialMessage } from "@/lib/api/financial-assistant.functions";
+import { chatWithTina, understandFinancialMessage } from "@/lib/api/financial-assistant.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Activity,
@@ -1092,11 +1092,19 @@ function Dashboard() {
       if (!drafts.length) drafts = basic;
     }
     setAssistantDrafts(drafts);
-    const assistantText = drafts.length
-      ? `این رویدادها را تشخیص دادم. قبل از تأیید، مبلغ، تاریخ و حساب هرکدام را بررسی کن؛ هنوز چیزی ثبت نشده است.${aiConfigured ? "" : " برای فهم آزاد و تشخیص همه نوع رویداد، کلید هوش مصنوعی باید در تنظیمات سایت فعال شود؛ فعلاً تشخیص ساده فروش و خرید هم در دسترس است."}`
-      : aiConfigured
-        ? "از پیام، رویداد مالی قابل اتکایی استخراج نشد. لطفاً مبلغ، نوع رویداد و تاریخ را روشن‌تر بنویس؛ هیچ مبلغی را حدس نمی‌زنم."
-        : "کلید هوش مصنوعی هنوز روی سایت فعال نیست و از این پیام هم الگوی ساده و مطمئنی پیدا نکردم. برای فعال شدن درک آزاد رویدادها باید کلید Gemini را در تنظیمات سایت ثبت کنیم.";
+    let assistantText = "";
+    if (drafts.length) {
+      assistantText = "این رویدادها را تشخیص دادم. قبل از تأیید، مبلغ، تاریخ و حساب هرکدام را بررسی کن؛ هنوز چیزی ثبت نشده است.";
+    } else {
+      try {
+        const reply = await chatWithTina({ data: { message: m, today: todayISO() } });
+        assistantText = reply.ok
+          ? reply.text
+          : "الان نتونستم به سرویس هوش مصنوعی وصل بشم. لطفاً کمی بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده.";
+      } catch {
+        assistantText = "در ارتباط با سرویس هوش مصنوعی مشکلی پیش اومد. دوباره امتحان کن؛ هیچ اطلاعاتی ثبت نشده.";
+      }
+    }
     setChat((c) => [...c, { role: "assistant", text: assistantText }]);
     speakTina(assistantText);
   }
