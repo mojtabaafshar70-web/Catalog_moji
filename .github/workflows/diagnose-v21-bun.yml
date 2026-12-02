@@ -1,0 +1,27 @@
+name: Diagnose V21 Bun install and build
+on:
+  push:
+    branches:
+      - diagnose-v21-install
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-bun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Show Bun and project metadata
+        run: |
+          bun --version
+          ls -la
+          find packages -maxdepth 2 -name package.json -print
+      - name: Install dependencies
+        run: bun install
+      - name: Type check
+        run: bun run typecheck
+      - name: Production build
+        run: bun run build
