@@ -9,7 +9,17 @@ async function request(path: string, init: RequestInit = {}, token?: string) {
   headers.set("apikey", SUPABASE_KEY);
   headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(`${SUPABASE_URL}${path}`, { ...init, headers });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+  let res: Response;
+  try {
+    res = await fetch(`${SUPABASE_URL}${path}`, { ...init, headers, signal: controller.signal });
+  } catch (error: any) {
+    if (error?.name === "AbortError") throw new Error("ارتباط با سرور بیش از ۱۵ ثانیه طول کشید. اتصال اینترنت را بررسی و دوباره تلاش کن.");
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
