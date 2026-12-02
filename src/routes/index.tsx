@@ -215,6 +215,7 @@ function Dashboard() {
     [managerCode, setManagerCode] = useState(""),
     [managerCodeConfirm, setManagerCodeConfirm] = useState(""),
     [catalogSearch, setCatalogSearch] = useState(""),
+    [managerRatings, setManagerRatings] = useState<Record<number, { productId: string; averageRating: number; ratingCount: number; overrideRating: number | null }>>({}),
     [entries, setEntries] = useState<Entry[]>(initial),
     [menuOpen, setMenuOpen] = useState(false),
     [showAdd, setShowAdd] = useState(false),
@@ -544,6 +545,47 @@ function Dashboard() {
     })();
     return () => { alive = false; };
   }, [authUser, storageReady, products.length]);
+
+  useEffect(() => {
+    if (role !== "manager" || page !== "inventory" || !authSessionRef.current?.access_token) return;
+    let alive = true;
+    const loadManagerRatings = async () => {
+      try {
+        const token = authSessionRef.current?.access_token;
+        if (!token) return;
+        const rows = await rpc("manager_get_product_rating_summaries", {}, token);
+        if (!alive) return;
+        const mapped: Record<number, { productId: string; averageRating: number; ratingCount: number; overrideRating: number | null }> = {};
+        for (const row of rows || []) {
+          if (row.legacy_id !== null && row.legacy_id !== undefined) mapped[Number(row.legacy_id)] = {
+            productId: String(row.product_id), averageRating: Number(row.average_rating || 0),
+            ratingCount: Number(row.rating_count || 0), overrideRating: row.override_rating === null ? null : Number(row.override_rating),
+          };
+        }
+        setManagerRatings(mapped);
+      } catch (e: any) { if (alive) notify("دریافت امتیاز محصولات انجام نشد: " + (e?.message || "خطای نامشخص")); }
+    };
+    void loadManagerRatings();
+    const timer = window.setInterval(loadManagerRatings, 15000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [role, page, products.length]);
+
+  async function setManagerProductRating(product: Product, value: number | null) {
+    const row = managerRatings[product.id];
+    const token = authSessionRef.current?.access_token;
+    if (!row?.productId || !token || role !== "manager") return;
+    try {
+      await rpc("manager_set_product_rating_override", { p_product_id: row.productId, p_rating: value }, token);
+      const rows = await rpc("manager_get_product_rating_summaries", {}, token);
+      const mapped: Record<number, { productId: string; averageRating: number; ratingCount: number; overrideRating: number | null }> = {};
+      for (const item of rows || []) if (item.legacy_id !== null && item.legacy_id !== undefined) mapped[Number(item.legacy_id)] = {
+        productId: String(item.product_id), averageRating: Number(item.average_rating || 0),
+        ratingCount: Number(item.rating_count || 0), overrideRating: item.override_rating === null ? null : Number(item.override_rating),
+      };
+      setManagerRatings(mapped);
+      notify(value === null ? "امتیاز دستی حذف شد؛ میانگین واقعی مشتریان نمایش داده می‌شود." : "امتیاز نمایشی محصول برای مشتریان ذخیره شد.");
+    } catch (e: any) { notify("ذخیره امتیاز انجام نشد: " + (e?.message || "خطای نامشخص")); }
+  }
 
   useEffect(() => {
     if (!cloudProductsLoadedRef.current || !authSessionRef.current?.access_token) return;
@@ -2807,6 +2849,23 @@ function Dashboard() {
                             {p.discount > 0 && p.discountUntil >= todayISO() && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
                           </div>
                         )}
+                        {role === "manager" && (() => {
+                          const rating = managerRatings[p.id];
+                          if (!rating) return <small style={{display:"block",marginTop:6,color:"var(--muted)"}}>در حال دریافت امتیاز مشتریان…</small>;
+                          const shown = rating.overrideRating ?? rating.averageRating;
+                          return <div style={{marginTop:8,padding:"8px 10px",borderRadius:10,background:"var(--surface-2, rgba(127,127,127,.08))"}}>
+                            <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
+                              <b style={{fontSize:12}}>امتیاز مشتریان:</b>
+                              <span style={{fontSize:12}}>{rating.averageRating.toFixed(1)} از ۵ · {fmt(rating.ratingCount)} رأی</span>
+                              {rating.overrideRating !== null && <small style={{color:"var(--accent,#b8860b)"}}>امتیاز دستی فعال: {rating.overrideRating.toFixed(1)}</small>}
+                            </div>
+                            <div style={{display:"flex",alignItems:"center",gap:4,marginTop:5}}>
+                              {[1,2,3,4,5].map(n => <button key={n} type="button" className="icon-btn" title={`تنظیم امتیاز نمایشی روی ${n} از ۵`} aria-label={`تنظیم امتیاز روی ${n}`} onClick={() => setManagerProductRating(p,n)} style={{color:shown>=n?"#e5a000":"var(--muted)",fontSize:22,width:30,height:30,padding:0}}>★</button>)}
+                              <button type="button" className="btn btn-outline" onClick={() => setManagerProductRating(p,null)} style={{fontSize:11,padding:"5px 8px"}}>بازگشت به میانگین</button>
+                            </div>
+                            <small style={{display:"block",marginTop:3,color:"var(--muted)"}}>امتیاز نمایشی در لینک مشتریان: {shown.toFixed(1)} از ۵</small>
+                          </div>;
+                        })()}
                       </div>
                       {role === "manager" && (
                         <button
