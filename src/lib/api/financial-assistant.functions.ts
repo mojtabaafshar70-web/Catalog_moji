@@ -92,7 +92,7 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
 
 const chatInputSchema = z.object({
   message: z.string().min(1).max(5000),
-  today: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
 export const chatWithTina = createServerFn({ method: "POST" })
