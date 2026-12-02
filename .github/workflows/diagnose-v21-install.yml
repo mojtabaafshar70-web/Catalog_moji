@@ -1,0 +1,28 @@
+name: Diagnose V21 install and build
+on:
+  push:
+    branches:
+      - diagnose-v21-install
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Show package manager files
+        run: |
+          node --version
+          npm --version
+          ls -la
+          find packages -maxdepth 2 -name package.json -print
+      - name: Install dependencies
+        run: npm install --verbose
+      - name: Type check
+        run: npm run typecheck
+      - name: Production build
+        run: npm run build
