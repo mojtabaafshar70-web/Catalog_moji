@@ -62,7 +62,7 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
 پیام کاربر: ${data.message}`;
 
     const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
       {
         method: "POST",
         signal: AbortSignal.timeout(25_000),
@@ -111,7 +111,7 @@ export const chatWithTina = createServerFn({ method: "POST" })
 پیام کاربر: ${data.message}`;
     try {
       const response = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         {
           method: "POST",
           signal: AbortSignal.timeout(20_000),
