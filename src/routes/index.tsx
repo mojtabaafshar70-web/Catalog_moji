@@ -493,8 +493,21 @@ function Dashboard() {
 
   async function uploadLocalProductImage(imageUrl: string | null | undefined, token: string) {
     if (!imageUrl || !imageUrl.startsWith("data:")) return imageUrl || null;
-    const response = await fetch(imageUrl);
-    const blob = await response.blob();
+    // Do not fetch() a data: URL here: some Android browsers/WebViews reject it
+    // with the opaque "Failed to fetch" error before the upload reaches Supabase.
+    const comma = imageUrl.indexOf(",");
+    if (comma < 0) throw new Error("فایل عکس قابل خواندن نیست؛ دوباره از گالری انتخابش کن.");
+    const metadata = imageUrl.slice(0, comma);
+    const payload = imageUrl.slice(comma + 1);
+    let blob: Blob;
+    if (/;base64/i.test(metadata)) {
+      const binary = atob(payload);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      blob = new Blob([bytes], { type: metadata.match(/^data:([^;]+)/i)?.[1] || "image/jpeg" });
+    } else {
+      blob = new Blob([decodeURIComponent(payload)], { type: metadata.match(/^data:([^;]+)/i)?.[1] || "image/jpeg" });
+    }
     return uploadProductImage(blob, token);
   }
 
