@@ -1468,7 +1468,19 @@ function Dashboard() {
     if (!token || !cloudProductsLoadedRef.current) { notify("اتصال حساب مدیر/همکار هنوز آماده نیست. دوباره وارد حساب شو و چند ثانیه بعد ذخیره کن."); return; }
     try {
       let imageUrl = role === "partner" && productEdit ? productEdit.imageUrl || null : productImage;
-      imageUrl = await uploadLocalProductImage(imageUrl, token);
+      let imageWarning = "";
+      // A failed image upload must not block saving the product's name, stock, and prices.
+      if (imageUrl?.startsWith("data:")) {
+        try {
+          imageUrl = await uploadLocalProductImage(imageUrl, token);
+        } catch (imageError: any) {
+          imageUrl = productEdit?.imageUrl && !productEdit.imageUrl.startsWith("data:")
+            ? productEdit.imageUrl
+            : null;
+          imageWarning = imageError?.message || "بارگذاری عکس ناموفق بود";
+          console.warn("product image upload failed; saving product without new image", imageError);
+        }
+      }
       const p: Product = {
         id: productEdit?.id || Date.now(),
         name: role === "partner" && productEdit ? productEdit.name : productName.trim(),
@@ -1481,7 +1493,9 @@ function Dashboard() {
       const saved = await syncProductRows([p], token);
       setProducts(v => productEdit ? v.map(x => x.id === p.id ? { ...x, ...saved[0] } : x) : [saved[0], ...v]);
       setProductEdit(null); setProductModalOpen(false); setProductImage(null);
-      notify("محصول با موفقیت در سرور ذخیره شد و در پنل شریک و کاتالوگ مشتریان همگام می‌شود.");
+      notify(imageWarning
+        ? "محصول ذخیره شد؛ اما عکس بارگذاری نشد. بعداً می‌توانی عکس را جداگانه اضافه کنی. علت: " + imageWarning
+        : "محصول با موفقیت در سرور ذخیره شد و در پنل شریک و کاتالوگ مشتریان همگام می‌شود.");
     } catch (e: any) {
       notify(`ذخیره انجام نشد؛ اطلاعات فرم حفظ شد. علت: ${e?.message || "خطای نامشخص"}`);
     }
