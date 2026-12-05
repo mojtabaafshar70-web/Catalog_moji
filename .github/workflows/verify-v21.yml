@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - v21-chat-fix
+      - v21-cloudflare-staging
 
 jobs:
   build:
