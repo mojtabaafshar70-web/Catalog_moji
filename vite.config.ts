@@ -1,4 +1,5 @@
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import {
@@ -7,7 +8,6 @@ import {
 } from "./src/module/design-inspector/vite";
 import svgr from "vite-plugin-svgr";
 import { defineConfig } from "vite";
-import netlify from "@netlify/vite-plugin-tanstack-start";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { fileURLToPath } from "node:url";
 
@@ -60,7 +60,7 @@ export default defineConfig(({ mode }) => {
           },
         },
       }),
-      // TanStack Start plugin must run before React's plugin.
+      // Cloudflare Workers runtime integration must be first, per official TanStack Start setup.
       //
       // SSR build: `vite build` emits a Workers-shaped server bundle
       // (dist/server/server.js — `export default { fetch }`) plus dist/client
@@ -72,6 +72,7 @@ export default defineConfig(({ mode }) => {
       // SSR-safe: never touch browser-only globals (window, document,
       // localStorage, navigator) during render or at module top level — only
       // inside effects/handlers, or guarded with `typeof window !== "undefined"`.
+      cloudflare({ viteEnvironment: { name: "ssr" } }),
       tanstackStart({
         server: { entry: "server" },
       }),
@@ -83,7 +84,6 @@ export default defineConfig(({ mode }) => {
       }),
       tailwindcss(),
       tsconfigPaths(),
-      netlify(),
     ],
   };
 });
