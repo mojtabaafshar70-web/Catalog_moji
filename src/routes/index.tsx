@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { extractInvoice } from "@/lib/api/invoice-ocr.functions";
-import { getUser, loadSession, refreshSession, requestPasswordReset, updatePassword, rest, rpc, signIn, signOut, signUp, uploadProductImage } from "@/lib/supabase-client";
+import { getUser, loadSession, refreshSession, requestPasswordReset, updatePassword, rest, rpc, signIn, signOut, signUp } from "@/lib/supabase-client";
+import { uploadProductImageServer } from "@/lib/api/product-image-upload.functions";
 import { chatWithTina, understandFinancialMessage } from "@/lib/api/financial-assistant.functions";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -508,7 +509,19 @@ function Dashboard() {
     } else {
       blob = new Blob([decodeURIComponent(payload)], { type: metadata.match(/^data:([^;]+)/i)?.[1] || "image/jpeg" });
     }
-    return uploadProductImage(blob, token);
+    const imageBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+      reader.onerror = () => reject(reader.error || new Error("خواندن عکس ناموفق بود."));
+      reader.readAsDataURL(blob);
+    });
+    return uploadProductImageServer({
+      data: {
+        imageBase64,
+        mimeType: (blob.type || "image/jpeg") as "image/jpeg" | "image/png" | "image/webp",
+        accessToken: token,
+      },
+    });
   }
 
   async function syncProductRows(source: Product[], token: string) {
