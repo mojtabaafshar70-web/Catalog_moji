@@ -1,5 +1,5 @@
 const SUPABASE_URL = "https://wvraepsxjuizpajkkeay.supabase.co";
-const SUPABASE_KEY = "sb_publishable_uRpFRMsg5aIwLqMWIFDlbg_i0WsQhww";
+export const SUPABASE_KEY = "sb_publishable_uRpFRMsg5aIwLqMWIFDlbg_i0WsQhww";
 const SESSION_KEY = "hesabdar-supabase-session";
 
 type Session = { access_token: string; refresh_token: string; expires_at?: number; user?: { id: string; email?: string | null; is_anonymous?: boolean } };
