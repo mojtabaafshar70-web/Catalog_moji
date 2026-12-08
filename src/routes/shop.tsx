@@ -86,7 +86,7 @@ function PublicShop() {
           rpc("get_customer_requests",{p_access_token:accessToken})
         ]);
         if(alive){setOrders(rows||[]);setRequests(requestRows||[]);}
-        const requestIds=(requestRows||[]).map((request:any)=>String(request.id));
+        const requestIds: string[] = (requestRows || []).map((request: any) => String(request.id));
         await Promise.all(requestIds.map(async requestId=>{
           try{
             const messages=await rpc("get_customer_request_messages",{p_access_token:accessToken,p_request_id:requestId});
