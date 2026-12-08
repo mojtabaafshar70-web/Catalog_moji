@@ -259,6 +259,7 @@ function Dashboard() {
     [fontScale, setFontScale] = useState("120"),
     [detailEntry, setDetailEntry] = useState<Entry | null>(null),
     [notifyOrders, setNotifyOrders] = useState(typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted"),
+    [soundAlerts, setSoundAlerts] = useState(typeof window !== "undefined" && localStorage.getItem("hesabdar-sound-alerts") === "1"),
     [ordersRefreshKey, setOrdersRefreshKey] = useState(0),
     [webOrdersError, setWebOrdersError] = useState(""),
     [cardNumber, setCardNumber] = useState(""),
@@ -269,6 +270,7 @@ function Dashboard() {
     [webOrders, setWebOrders] = useState<Array<{id:string;orderNumber?:number;customerId?:string;customerName:string;phone:string;city?:string;address?:string;note?:string;items:Array<{name:string;qty:number;unitPrice:number;lineTotal:number}>;total:number;deposit:number;createdAt:string;status:string;paymentReportedAt?:string|null;paymentVerifiedAt?:string|null;receiptImageData?:string|null}>>([]),
     [payingOrderId, setPayingOrderId] = useState<string | null>(null),
     [expandedReceiptOrderId, setExpandedReceiptOrderId] = useState<string | null>(null),
+    [expandedRequestImage, setExpandedRequestImage] = useState<string | null>(null),
     [webProductRequests, setWebProductRequests] = useState<Array<{id:string;customerName:string;phone:string;productName:string;note?:string;imageData?:string|null;createdAt:string;status:string}>>([]),
     [cloudCustomers, setCloudCustomers] = useState<any[]>([]),
     [cloudRequests, setCloudRequests] = useState<any[]>([]),
@@ -771,6 +773,7 @@ function Dashboard() {
       localStorage.setItem("hesabdar-entries", JSON.stringify(entries));
       localStorage.setItem("hesabdar-products", JSON.stringify(products));
       localStorage.setItem("hesabdar-notify", notifyOrders ? "1" : "0");
+      localStorage.setItem("hesabdar-sound-alerts", soundAlerts ? "1" : "0");
       localStorage.setItem("hesabdar-invoices", JSON.stringify(invoiceHistory));
       localStorage.setItem("hesabdar-person-balances", JSON.stringify(personBalances));
       if (managerCodeHash) localStorage.setItem("hesabdar-manager-code-hash", managerCodeHash);
@@ -788,6 +791,7 @@ function Dashboard() {
     entries,
     products,
     notifyOrders,
+    soundAlerts,
     invoiceHistory,
     priceMode,
     openingBalances,
@@ -968,6 +972,7 @@ function Dashboard() {
             const body = `${order.customerName} · ${fmt(order.total)} تومان`;
             // Always notify inside the app; browser notifications are opt-in.
             notify(`${title} از ${order.customerName}`);
+            playOrderAlert();
             if (notifyOrders && "Notification" in window && Notification.permission === "granted") {
               const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.ready : null;
               if (registration?.showNotification) {
@@ -983,6 +988,7 @@ function Dashboard() {
         if (checkForNew && previouslyReported) {
           mapped.filter((order:any) => order.paymentReportedAt && !previouslyReported.has(order.id)).forEach(async (order:any) => {
             notify(`اعلام پرداخت مشتری · ${order.customerName} · فاکتور ${order.orderNumber}`);
+            playOrderAlert();
             if (notifyOrders && "Notification" in window && Notification.permission === "granted") {
               const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.ready : null;
               const title = "مشتری پرداخت سفارش را اعلام کرد";
@@ -1413,6 +1419,44 @@ function Dashboard() {
         ? `${fmt(fresh.length)} فروش ثبت شد.`
         : "سوابق روزانه بررسی شد؛ اطلاعات بدون تکرار نگه داشته شد.",
     );
+  }
+  function playOrderAlert(force = false) {
+    if ((!soundAlerts && !force) || typeof window === "undefined") return;
+    try {
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioContextClass) return;
+      const context = new AudioContextClass();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(880, context.currentTime);
+      oscillator.frequency.setValueAtTime(1046, context.currentTime + 0.16);
+      oscillator.frequency.setValueAtTime(880, context.currentTime + 0.32);
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.16, context.currentTime + 0.035);
+      gain.gain.setValueAtTime(0.16, context.currentTime + 0.34);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.58);
+      oscillator.connect(gain); gain.connect(context.destination);
+      oscillator.start(); oscillator.stop(context.currentTime + 0.6);
+      oscillator.onended = () => { void context.close(); };
+    } catch (error) { console.warn("order alert sound unavailable", error); }
+  }
+  function toggleSoundAlerts() {
+    const next = !soundAlerts; setSoundAlerts(next);
+    try { localStorage.setItem("hesabdar-sound-alerts", next ? "1" : "0"); } catch {}
+    if (next) playOrderAlert(true);
+    notify(next ? "هشدار صوتی سفارش‌ها فعال شد." : "هشدار صوتی خاموش شد.");
+  }
+  async function reviewMissingRequest(req: any, decision: "approved" | "rejected") {
+    const token = authSessionRef.current?.access_token;
+    if (!token) { notify("نشست مدیریت در دسترس نیست؛ دوباره وارد شو."); return; }
+    const label = decision === "approved" ? "تأیید" : "رد";
+    if (!window.confirm(label + " درخواست کالای «" + req.product_name + "» انجام شود؟")) return;
+    try {
+      await rest("/rest/v1/customer_product_requests?id=eq." + encodeURIComponent(req.id), { method: "PATCH", body: JSON.stringify({ status: decision, reviewed_at: new Date().toISOString() }) }, token);
+      setCloudRequests(rows => rows.map((row: any) => row.id === req.id ? { ...row, status: decision, reviewed_at: new Date().toISOString() } : row));
+      notify(decision === "approved" ? "درخواست کالا تأیید شد؛ نتیجه در لینک مشتری نمایش داده می‌شود." : "درخواست کالا رد شد؛ نتیجه در لینک مشتری نمایش داده می‌شود.");
+    } catch (error: any) { notify(error?.message || "ثبت نتیجه درخواست انجام نشد."); }
   }
   async function toggleOrderNotifications() {
     if (!notifyOrders && "Notification" in window) {
@@ -3147,12 +3191,14 @@ function Dashboard() {
                         <span className={`online-status status-${req.status}`}>{statusLabel[req.status] || "در انتظار بررسی"}</span>
                       </div>
                       {req.note && <div className="online-customer-address"><b>برند / توضیحات</b><span style={{whiteSpace:"pre-wrap"}}>{req.note}</span></div>}
-                      {req.image_data && <div className="online-receipt"><div><b>عکس کالای درخواستی</b><small>عکس ارسالی مشتری</small></div><img src={req.image_data} alt="عکس کالای درخواستی" className="shop-request-preview" /></div>}
+                      {req.image_data && <div className="online-receipt"><div><b>عکس کالای درخواستی</b><small>برای بزرگ‌نمایی لمس کن</small></div><button type="button" className="request-image-open" onClick={() => setExpandedRequestImage(req.image_data)} aria-label="بزرگ‌نمایی عکس کالای درخواستی"><img src={req.image_data} alt="عکس کالای درخواستی" className="shop-request-preview" /></button></div>}
                       <div className="web-order-actions online-order-actions">
                         <span className="soft-badge">{new Date(req.created_at).toLocaleString("fa-IR")}</span>
+                        {role === "manager" && req.status === "pending" && <><button className="btn btn-order-approve" onClick={() => reviewMissingRequest(req, "approved")}><Check size={15}/> تأیید</button><button className="btn btn-order-reject" onClick={() => reviewMissingRequest(req, "rejected")}><X size={15}/> رد</button></>}
                         <button className="btn btn-outline" onClick={async()=>{const token=authSessionRef.current.access_token;try{const rows=await rest(`/rest/v1/customer_product_request_messages?select=id,sender_role,message,created_at&request_id=eq.${req.id}&order=created_at.asc`,{},token);setRequestChatMessages(v=>({...v,[req.id]:rows||[]}));setRequestChatOpen(v=>v===req.id?null:req.id)}catch{notify("گفت‌وگو بارگذاری نشد.")}}}><MessageCircle size={16}/> گفت‌وگو</button>
                         <button className="btn btn-outline" onClick={async()=>{try{await rest(`/rest/v1/customer_product_requests?id=eq.${req.id}`,{method:"DELETE"},authSessionRef.current.access_token);setCloudRequests(v=>v.filter(x=>x.id!==req.id));notify("درخواست حذف شد.")}catch{notify("حذف درخواست انجام نشد.")}}}>حذف درخواست</button>
                       </div>
+                      {expandedRequestImage && <div className="request-image-viewer" role="dialog" aria-modal="true" aria-label="نمایش بزرگ عکس کالا" onClick={() => setExpandedRequestImage(null)}><button type="button" onClick={() => setExpandedRequestImage(null)}>بستن تصویر <X size={18}/></button><img src={expandedRequestImage} alt="عکس بزرگ کالای درخواستی" onClick={event => event.stopPropagation()} /></div>}
                       {requestChatOpen===req.id&&<div className="panel" style={{marginTop:12,padding:12,background:"var(--surface-2,#f8fafc)"}}><b>گفت‌وگو با {customer?.name||"مشتری"}</b><div style={{display:"grid",gap:8,maxHeight:260,overflowY:"auto",margin:"10px 0"}}>{(requestChatMessages[req.id]||[]).map((m:any)=><div key={m.id} style={{justifySelf:m.sender_role==="manager"?"start":"end",maxWidth:"85%",padding:10,borderRadius:12,background:m.sender_role==="manager"?"#dcfce7":"#e0e7ff"}}><small>{m.sender_role==="manager"?"شما":"مشتری"} · {new Date(m.created_at).toLocaleString("fa-IR")}</small><div style={{whiteSpace:"pre-wrap"}}>{m.message}</div></div>)}</div><textarea value={requestChatDrafts[req.id]||""} onChange={e=>setRequestChatDrafts(v=>({...v,[req.id]:e.target.value}))} placeholder="پاسخ، توضیح موجودی یا سؤال خود را بنویسید…"/><button className="btn btn-primary" disabled={requestChatSending===req.id||!(requestChatDrafts[req.id]||"").trim()} onClick={async()=>{const msg=(requestChatDrafts[req.id]||"").trim();setRequestChatSending(req.id);try{await rest("/rest/v1/customer_product_request_messages",{method:"POST",body:JSON.stringify({request_id:req.id,sender_role:"manager",message:msg})},authSessionRef.current.access_token);const rows=await rest(`/rest/v1/customer_product_request_messages?select=id,sender_role,message,created_at&request_id=eq.${req.id}&order=created_at.asc`,{},authSessionRef.current.access_token);setRequestChatMessages(v=>({...v,[req.id]:rows||[]}));setRequestChatDrafts(v=>({...v,[req.id]:""}));notify("پیام برای مشتری ارسال شد.")}catch{notify("ارسال پیام انجام نشد.")}finally{setRequestChatSending(null)}}}>ارسال پیام</button></div>}
                     </article>;
                   })}
@@ -3322,6 +3368,7 @@ function Dashboard() {
                     <i />
                   </button>
                 </div>
+                <div className="neon-setting"><div className="neon-symbol"><Volume2 size={20}/></div><div><b>هشدار صوتی سفارش‌ها</b><small>با رسیدن سفارش جدید یا اعلام پرداخت مشتری، هنگام باز بودن پنل صدای هشدار پخش می‌شود.</small></div><button className={`toggle ${soundAlerts ? "active" : ""}`} onClick={toggleSoundAlerts} aria-label="فعال یا غیرفعال کردن هشدار صوتی"><i/></button></div>
               </section>
               <section className="panel">
                 <h2>تنظیمات حسابداری</h2>
