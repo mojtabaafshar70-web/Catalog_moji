@@ -403,3 +403,17 @@ iframe#nl-hud-frame {
 .shop-category-menu{position:absolute;top:calc(100% + 7px);inset-inline:0;background:#fff;border:1px solid rgba(17,94,89,.16);border-radius:15px;box-shadow:0 12px 30px rgba(0,0,0,.12);padding:10px;display:flex;flex-direction:row;flex-wrap:wrap;gap:8px;max-height:55vh;overflow:auto}
 .shop-category-menu button{width:auto;min-width:105px;flex:0 0 auto;text-align:center;border:1px solid rgba(17,94,89,.18);border-radius:12px;padding:10px 14px;background:#fff;color:#183f3b;font:inherit;font-weight:700;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
 .shop-category-menu button:hover,.shop-category-menu button.selected{background:#159a83;color:#fff;border-color:#159a83;font-weight:800}
+
+
+/* Customer request image zoom and always-visible request chat */
+.request-image-open{display:block;border:0;background:transparent;padding:0;cursor:zoom-in;border-radius:10px}
+.request-image-open .shop-request-preview{display:block;transition:transform .15s ease}
+.request-image-open:focus-visible{outline:3px solid #0d9488;outline-offset:3px}
+.request-image-viewer{position:fixed;inset:0;z-index:10050;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;background:rgba(5,14,20,.96);backdrop-filter:blur(6px)}
+.request-image-viewer>button{align-self:flex-end;display:flex;align-items:center;gap:7px;border:1px solid #ffffff55;border-radius:10px;background:#fff;color:#123;padding:10px 15px;font:inherit;font-weight:900}
+.request-image-viewer>img{display:block;max-width:96vw;max-height:calc(100dvh - 90px);width:auto;height:auto;object-fit:contain;border-radius:10px;background:#fff;padding:5px}
+.btn-order-approve{background:#16834b!important;border-color:#16834b!important;color:#fff!important}
+.btn-order-reject{background:#c43b3b!important;border-color:#c43b3b!important;color:#fff!important}
+.customer-request-chat{padding:12px;border:1px solid #cfe4dc;border-radius:12px;background:#f7fcfa}
+.customer-request-chat>b{display:flex;align-items:center;gap:7px;color:#176b61;font-size:12px}
+.customer-request-chat-empty{color:#7b918b;font-size:11px}
