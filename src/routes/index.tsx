@@ -2416,7 +2416,7 @@ function Dashboard() {
                       <b>{draft.title}</b>
                       <small>{draft.tag}</small>
                       {draft.balanceAccount ? <label>موجودی جدید (تومان)<input type="number" inputMode="numeric" min="0" value={draft.balanceSet ?? 0} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, balanceSet: Number(e.target.value), amount: Math.max(1, Number(e.target.value)) } : item))}/></label> : <label>مبلغ (تومان)<input type="number" inputMode="numeric" min="1" value={draft.amount} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, amount: Number(e.target.value) } : item))}/></label>}
-                      <label>تاریخ<input type="date" value={draft.date} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, date: e.target.value } : item))}/></label>
+                      <label>تاریخ<PersianDateInput value={draft.date} onChange={(date) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, date } : item))}/></label>
                       {draft.balanceAccount ? <label>حساب<select value={draft.balanceAccount} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, balanceAccount: (e.target.value || null) as AccountSource | null } : item))}>
                         <option value="cash">موجودی نقدی</option><option value="card">کارت فروشگاه</option>
                       </select></label> : <label>حساب<select value={draft.account || ""} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, account: (e.target.value || null) as AccountSource | null } : item))}>
@@ -2759,7 +2759,7 @@ function Dashboard() {
                 <label>نوع حساب<select className="form-input" value={personAccountDirection} onChange={e=>setPersonAccountDirection(e.target.value as "claim"|"debt")}><option value="claim">طلب از</option><option value="debt">بدهی به</option></select></label>
                 <label>نام شخص / طرف حساب<input className="form-input" value={personAccountCounterparty} onChange={e=>setPersonAccountCounterparty(e.target.value)} placeholder="نام شخص را وارد کن"/></label>
                 <label>مبلغ (تومان)<input className="form-input" inputMode="numeric" value={personAccountAmount} onChange={e=>setPersonAccountAmount(e.target.value)} placeholder="مبلغ"/></label>
-                <label>تاریخ<input className="form-input" type="date" value={personAccountDate} onChange={e=>setPersonAccountDate(e.target.value)}/><small className="date-hint">تاریخ شمسی: {jalali(personAccountDate)}</small></label>
+                <label>تاریخ<PersianDateInput value={personAccountDate} onChange={setPersonAccountDate}/><small className="date-hint">تاریخ شمسی: {jalali(personAccountDate)}</small></label>
                 <label>شرح (اختیاری)<input className="form-input" value={personAccountNote} onChange={e=>setPersonAccountNote(e.target.value)} placeholder="توضیحات رویداد"/></label>
                 <button className="btn btn-primary" disabled={!personAccountCounterparty.trim() || normalizeMoney(personAccountAmount)<=0} onClick={()=>{
                   const amountValue=normalizeMoney(personAccountAmount);
@@ -2773,7 +2773,7 @@ function Dashboard() {
                 <div>مبلغ اولیه: {fmt(record.amount)} تومان</div><div>مانده: <b>{fmt(remainingFor(record))} تومان</b></div>
                 {record.note && <small>{record.note}</small>}
                 {payments.filter((p:any)=>p.targetId===record.id).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت / تسویه · {jalali(p.date)}</span><b>{fmt(p.amount)} تومان</b></div>)}
-                {role==="manager" && remainingFor(record)>0 && <div className="settlement-tools"><label>مبلغ پرداخت / تسویه<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts[record.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:e.target.value,date:v[record.id]?.date||todayISO()}}))}/></label><label>تاریخ پرداخت<input className="form-input" type="date" value={personAccountPaymentDrafts[record.id]?.date||todayISO()} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:v[record.id]?.amount||"",date:e.target.value}}))}/><small className="date-hint">تاریخ شمسی: {jalali(personAccountPaymentDrafts[record.id]?.date||todayISO())}</small></label><button className="btn btn-outline" disabled={normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")<=0 || normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")>remainingFor(record)} onClick={()=>{
+                {role==="manager" && remainingFor(record)>0 && <div className="settlement-tools"><label>مبلغ پرداخت / تسویه<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts[record.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:e.target.value,date:v[record.id]?.date||todayISO()}}))}/></label><label>تاریخ پرداخت<PersianDateInput value={personAccountPaymentDrafts[record.id]?.date||todayISO()} onChange={date=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:v[record.id]?.amount||"",date}}))}/><small className="date-hint">تاریخ شمسی: {jalali(personAccountPaymentDrafts[record.id]?.date||todayISO())}</small></label><button className="btn btn-outline" disabled={normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")<=0 || normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")>remainingFor(record)} onClick={()=>{
                   const draft=personAccountPaymentDrafts[record.id];const amountValue=normalizeMoney(draft?.amount||"");if(!draft||amountValue<=0||amountValue>remainingFor(record))return;
                   setPersonAccountEvents(v=>[{id:"pap-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:personAccountPerson,kind:"payment",targetId:record.id,amount:amountValue,date:draft.date,createdAt:new Date().toISOString()},...v]);
                   setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:"",date:draft.date}}));notify("پرداخت ثبت شد و مانده به‌روزرسانی شد.");
@@ -3300,12 +3300,7 @@ function Dashboard() {
                       onChange={(e) => setDiscountValue(e.target.value)}
                     />
                     <label className="field-label">مهلت پایان تخفیف</label>
-                    <input
-                      className="form-input"
-                      type="date"
-                      value={discountUntil}
-                      onChange={(e) => setDiscountUntil(e.target.value)}
-                    />
+                    <PersianDateInput value={discountUntil} onChange={setDiscountUntil}/>
                     <p className="date-hint">تاریخ شمسی: {jalali(discountUntil)}</p>
                     <button className="btn btn-primary modal-submit" onClick={saveDiscount}>
                       <Save size={16} /> ذخیره تخفیف
@@ -3365,7 +3360,7 @@ function Dashboard() {
             const supplierOutstanding = Math.max(0, invoiceHistory.filter((r)=>r.type === "purchase" && r.date <= to).reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0) + entries.filter((e)=>e.date<=to && e.tag === "خرید نسیه").reduce((sum,e)=>sum+e.amount,0) - entries.filter((e)=>e.date<=to && e.tag === "پرداخت بدهی").reduce((sum,e)=>sum+e.amount,0));
             return <section className="panel report-range-panel">
               <div className="panel-head"><div><h2>گزارش حسابداری در بازه دلخواه</h2><p>از تاریخ شروع تا تاریخ پایان؛ جمع فروش، خرید، پرداخت‌ها و مانده حساب‌ها</p></div></div>
-              <div className="report-range-fields"><label>از تاریخ<input type="date" value={reportFrom} onChange={(e)=>setReportFrom(e.target.value)}/></label><label>تا تاریخ<input type="date" value={reportTo} onChange={(e)=>setReportTo(e.target.value)}/></label></div>
+              <div className="report-range-fields"><label>از تاریخ<PersianDateInput value={reportFrom} onChange={setReportFrom}/></label><label>تا تاریخ<PersianDateInput value={reportTo} onChange={setReportTo}/></label></div>
               <div className="report-range-caption">بازه گزارش: {jalali(from)} تا {jalali(to)}</div>
               <div className="report-range-grid">
                 <div><span>فروش کارت‌خوان</span><b>{fmt(cardSales)} تومان</b></div>
@@ -3696,35 +3691,6 @@ function Dashboard() {
           </footer>
         </div>
       </main>
-      <nav className="mobile-tabbar">
-        {(role === "manager"
-          ? [
-              { id: "home" as Page, label: "خانه", icon: LayoutDashboard },
-              { id: "sales" as Page, label: "فروش", icon: TrendingUp },
-              { id: "tina" as Page, label: "تینا", icon: Bot },
-              { id: "purchases" as Page, label: "خرید", icon: ShoppingBag },
-              { id: "settings" as Page, label: "تنظیمات", icon: Settings },
-            ]
-          : [
-              { id: "calendar" as Page, label: "تقویم", icon: CalendarDays },
-              { id: "sales" as Page, label: "فروش", icon: TrendingUp },
-              { id: "purchases" as Page, label: "خرید", icon: ShoppingBag },
-              { id: "inventory" as Page, label: "کاتالوگ", icon: Boxes },
-              { id: "webOrders" as Page, label: "سفارش‌ها", icon: ShoppingBag },
-              { id: "expenses" as Page, label: "هزینه‌ها", icon: ArrowUpLeft },
-              { id: "accounts" as Page, label: "حساب‌ها", icon: Wallet },
-            ]
-        ).map((n) => (
-          <button
-            key={n.id}
-            className={page === n.id ? "mobile-tab active" : "mobile-tab"}
-            onClick={() => setPage(n.id)}
-          >
-            <n.icon size={19} />
-            <span>{n.label}</span>
-          </button>
-        ))}
-      </nav>
       {managerCodeModal && (
         <div
           className="modal-backdrop"
@@ -3905,12 +3871,7 @@ function Dashboard() {
               placeholder="مبلغ را وارد کن"
             />
             <label className="field-label">تاریخ فعالیت</label>
-            <input
-              className="form-input"
-              type="date"
-              value={activityDate}
-              onChange={(e) => setActivityDate(e.target.value)}
-            />
+            <PersianDateInput value={activityDate} onChange={setActivityDate}/>
             <small className="date-hint">تاریخ شمسی: {jalali(activityDate)}</small>
             <p className="modal-note">
               <CircleHelp size={15} /> {activityTag === "مرجوعی فروش" ? "مبلغ بازپرداخت از حساب انتخاب‌شده کسر و تعداد کالای مرجوعی دوباره به موجودی انبار اضافه می‌شود." : "پرداخت خرید از کارت فروشگاه یا موجودی نقدی انتخاب‌شده کسر می‌شود."}
@@ -4122,6 +4083,12 @@ function jalaliToISO(value: string) {
     d.setDate(d.getDate() + (before ? 1 : -1));
   }
   return value;
+}
+function jalaliInputValue(iso: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return ""; const p=jalaliParts(new Date(iso+"T12:00:00")); return `${p.year}/${String(p.month).padStart(2,"0")}/${String(p.day).padStart(2,"0")}`.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]); }
+function PersianDateInput({value,onChange,className="form-input"}:{value:string;onChange:(iso:string)=>void;className?:string}) {
+ const [draft,setDraft]=useState(()=>jalaliInputValue(value)); const [invalid,setInvalid]=useState(false);
+ useEffect(()=>{setDraft(jalaliInputValue(value));setInvalid(false);},[value]);
+ return <span className="persian-date-field"><input className={className} type="text" inputMode="numeric" dir="ltr" lang="fa" autoComplete="off" placeholder="۱۴۰۵/۰۹/۲۲" value={draft} aria-invalid={invalid} onChange={e=>{setDraft(e.target.value);setInvalid(false);}} onBlur={()=>{if(!draft.trim()){onChange("");setInvalid(false);return;} const converted=jalaliToISO(faDigits(draft).replace(/[.\-]/g,"/").trim()); if(/^\d{4}-\d{2}-\d{2}$/.test(converted)){onChange(converted);setDraft(jalaliInputValue(converted));setInvalid(false);}else setInvalid(true);}}/><small className={invalid?"date-hint date-error":"date-hint"}>{invalid?"تاریخ شمسی معتبر نیست؛ نمونه: ۱۴۰۵/۰۹/۲۲":"تاریخ شمسی · سال/ماه/روز"}</small></span>;
 }
 function parseFinancialMessage(message: string): AssistantDraft[] {
   const normalized = message
@@ -4673,12 +4640,7 @@ function InvoicePanel({
                   placeholder="نام مشتری"
                 />
                 <label className="field-label">تاریخ فاکتور</label>
-                <input
-                  className="form-input"
-                  type="date"
-                  value={invoiceDate}
-                  onChange={(e) => setInvoiceDate(e.target.value)}
-                />
+                <PersianDateInput value={invoiceDate} onChange={setInvoiceDate}/>
                 <small className="date-hint">{jalali(invoiceDate)}</small>
               </>
             )}
@@ -4770,12 +4732,7 @@ function InvoicePanel({
                   placeholder="نام فروشنده / تأمین‌کننده"
                 />
                 <label className="field-label">تاریخ خرید</label>
-                <input
-                  className="form-input"
-                  type="date"
-                  value={invoiceDate}
-                  onChange={(e) => setInvoiceDate(e.target.value)}
-                />
+                <PersianDateInput value={invoiceDate} onChange={setInvoiceDate}/>
                 <small className="date-hint">{jalali(invoiceDate)}</small>
               </div>
             )}
