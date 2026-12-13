@@ -125,9 +125,9 @@ function sameLedgerValue(a: unknown, b: unknown) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
 function mergeLedgerItems(base: any[], local: any[], remote: any[]) {
-  const b = new Map((base || []).map((x) => [String(x.id), x]));
-  const l = new Map((local || []).map((x) => [String(x.id), x]));
-  const r = new Map((remote || []).map((x) => [String(x.id), x]));
+  const b = new Map<string, any>((base || []).map((x: any) => [String(x.id), x] as [string, any]));
+  const l = new Map<string, any>((local || []).map((x: any) => [String(x.id), x] as [string, any]));
+  const r = new Map<string, any>((remote || []).map((x: any) => [String(x.id), x] as [string, any]));
   const ids = new Set([...b.keys(), ...l.keys(), ...r.keys()]);
   const out: any[] = [];
   let conflicts = 0;
@@ -860,6 +860,7 @@ function Dashboard() {
   useEffect(() => {
     if (!storageReady || !authUser?.id || !role) return;
     let alive = true;
+    let localOnlyCount = 0;
     cloudLedgerReadyRef.current = false;
     (async () => {
       try {
@@ -870,27 +871,28 @@ function Dashboard() {
         const cloudEntries = Array.isArray(remote.entries) ? remote.entries : [];
         const cloudInvoices = Array.isArray(remote.invoices) ? remote.invoices : [];
         if (role === "manager") {
-          const localEntries = JSON.parse(localStorage.getItem("hesabdar-entries") || "[]");
-          const localInvoices = JSON.parse(localStorage.getItem("hesabdar-invoices") || "[]");
+          const parsedEntries = JSON.parse(localStorage.getItem("hesabdar-entries") || "[]");
+          const parsedInvoices = JSON.parse(localStorage.getItem("hesabdar-invoices") || "[]");
+          const localEntries = Array.isArray(parsedEntries) ? parsedEntries : [];
+          const localInvoices = Array.isArray(parsedInvoices) ? parsedInvoices : [];
           const localOpening = JSON.parse(localStorage.getItem("hesabdar-opening-balances") || "null");
           const localPeople = JSON.parse(localStorage.getItem("hesabdar-person-balances") || "{}");
           const backupKey = "hesabdar-local-ledger-backup-before-cloud-v1";
           if (!localStorage.getItem(backupKey)) {
-            localStorage.setItem(backupKey, JSON.stringify({
-              savedAt: new Date().toISOString(),
-              entries: localEntries,
-              invoices: localInvoices,
-              openingBalances: localOpening,
-              personBalances: localPeople,
-            }));
+            try {
+              localStorage.setItem(backupKey, JSON.stringify({
+                savedAt: new Date().toISOString(),
+                entries: localEntries,
+                invoices: localInvoices,
+                openingBalances: localOpening,
+                personBalances: localPeople,
+              }));
+            } catch { /* cloud state remains authoritative; never block its load on backup quota */ }
           }
           const cloudEntryIds = new Set(cloudEntries.map((x: any) => String(x.id)));
           const cloudInvoiceIds = new Set(cloudInvoices.map((x: any) => String(x.id)));
-          const localOnly = localEntries.filter((x: any) => !cloudEntryIds.has(String(x.id))).length
+          localOnlyCount = localEntries.filter((x: any) => !cloudEntryIds.has(String(x.id))).length
             + localInvoices.filter((x: any) => !cloudInvoiceIds.has(String(x.id))).length;
-          if (localOnly > 0) {
-            notify(`دفتر ابری بارگذاری شد. ${fmt(localOnly)} رکورد قدیمیِ فقط روی این گوشی جداگانه پشتیبان‌گیری شد و خودکار وارد دفتر نشد تا سابقه حذف‌شده دوباره ظاهر نشود.`);
-          }
         }
         if (!alive) return;
         cloudLedgerBaselineRef.current = {
@@ -912,7 +914,9 @@ function Dashboard() {
         setPersonBalances(visiblePeople);
         setPersonBalanceDraft(visiblePeople);
         cloudLedgerReadyRef.current = true;
-        notify("دفتر حسابداری برنامه با دفتر ابری ربات تلگرام همگام شد.");
+        notify(localOnlyCount > 0
+          ? `دفتر ابری وصل شد. ${fmt(localOnlyCount)} رکورد فقط-محلی در پشتیبان گوشی محفوظ ماند و خودکار وارد دفتر نشد تا سوابق حذف‌شده برنگردد.`
+          : "دفتر حسابداری برنامه با دفتر ابری ربات تلگرام همگام شد.");
       } catch (e: any) {
         if (alive) notify(e?.message || "دریافت دفتر ابری انجام نشد؛ اطلاعات محلی دست‌نخورده باقی ماند.");
       }
@@ -930,8 +934,11 @@ function Dashboard() {
       openingBalances: openingBalancesConfigured ? openingBalances : null,
       personBalances: { ...(baseline.personBalances || {}), ...personBalances },
     };
-    cloudLedgerSaveTimerRef.current = setTimeout(async () => {
-      if (cloudLedgerSaveBusyRef.current) return;
+    const saveNow = async () => {
+      if (cloudLedgerSaveBusyRef.current) {
+        cloudLedgerSaveTimerRef.current = setTimeout(saveNow, 300);
+        return;
+      }
       cloudLedgerSaveBusyRef.current = true;
       try {
         const token = authSessionRef.current?.access_token;
@@ -950,6 +957,7 @@ function Dashboard() {
           const opening = merged.state.openingBalances && typeof merged.state.openingBalances === "object"
             ? { ...emptyBalances, ...merged.state.openingBalances } : emptyBalances;
           setOpeningBalances(opening);
+          setOpeningDraft({ cash: String(opening.cash || 0), card: String(opening.card || 0), transit: String(opening.transit || 0) });
           setOpeningBalancesConfigured(Boolean(merged.state.openingBalances));
           const people = merged.state.personBalances || {};
           const visiblePeople = { manager: Number(people.manager || 0), partner: Number(people.partner || 0) };
@@ -967,7 +975,8 @@ function Dashboard() {
       } finally {
         cloudLedgerSaveBusyRef.current = false;
       }
-    }, 800);
+    };
+    cloudLedgerSaveTimerRef.current = setTimeout(saveNow, 800);
     return () => { if (cloudLedgerSaveTimerRef.current) clearTimeout(cloudLedgerSaveTimerRef.current); };
   }, [entries, invoiceHistory, openingBalances, openingBalancesConfigured, personBalances, role, authUser?.id]);
 
