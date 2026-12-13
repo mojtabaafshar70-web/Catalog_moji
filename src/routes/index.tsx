@@ -122,6 +122,27 @@ type InvoiceRecord = {
   payments?: InvoicePayment[];
 };
 
+function isCreditSaleFaceEntry(entry: Entry) {
+  return entry.kind === "in" && entry.tag === "فروش نسیه";
+}
+function creditEntryMatchesInvoice(entry: Entry, invoices: InvoiceRecord[]) {
+  if (!isCreditSaleFaceEntry(entry)) return false;
+  return invoices.some((invoice) =>
+    invoice.type === "sale" &&
+    invoice.date === entry.date &&
+    invoice.total === entry.amount &&
+    (!invoice.supplier || `${entry.title} ${entry.detail}`.includes(invoice.supplier)),
+  );
+}
+function legacyCreditEntriesTotal(entries: Entry[], invoices: InvoiceRecord[]) {
+  return entries
+    .filter(isCreditSaleFaceEntry)
+    .filter((entry) => !creditEntryMatchesInvoice(entry, invoices))
+    .reduce((sum, entry) => sum + entry.amount, 0);
+}
+function receivedEntryAmount(entry: Entry) {
+  return isCreditSaleFaceEntry(entry) ? 0 : entry.amount;
+}
 function sameLedgerValue(a: unknown, b: unknown) {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
@@ -1099,11 +1120,11 @@ function Dashboard() {
     setToast(s);
     window.setTimeout(() => setToast(""), 2800);
   };
-  const income = entries.filter((x) => x.kind === "in").reduce((s, x) => s + x.amount, 0),
+  const income = entries.filter((x) => x.kind === "in").reduce((s, x) => s + receivedEntryAmount(x), 0),
     outcome = entries.filter((x) => x.kind === "out").reduce((s, x) => s + x.amount, 0);
   const accountBalances: Record<AccountSource, number> = { ...openingBalances };
   entries.forEach((entry) => {
-    if (!entry.account) return;
+    if (!entry.account || isCreditSaleFaceEntry(entry)) return;
     const source = (entry.account as string) === "cashbox" ? "card" : entry.account;
     accountBalances[source] += entry.kind === "in" ? entry.amount : -entry.amount;
   });
@@ -1120,7 +1141,7 @@ function Dashboard() {
     invoiceHistory
       .filter((x) => x.type === "sale")
       .reduce((sum, x) => sum + Math.max(0, x.total - x.paid), 0) +
-      entries.filter((x) => x.tag === "فروش نسیه").reduce((sum, x) => sum + x.amount, 0) -
+      legacyCreditEntriesTotal(entries, invoiceHistory) -
       entries.filter((x) => x.tag === "وصول نسیه").reduce((sum, x) => sum + x.amount, 0),
   );
   const visibleProducts = products
@@ -2648,7 +2669,9 @@ function Dashboard() {
                         entries.filter((e) => e.kind === "in" && ["فروش نقدی", "فروش کارت‌خوان", "فروش نسیه"].includes(e.tag)).forEach((e) => {
                           const row = grouped.get(e.date) || { card: 0, cash: 0, credit: 0, rows: [], invoices: [] };
                           row.rows.push(e);
-                          if (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) row.credit += e.amount;
+                          if (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) {
+                            if (!creditEntryMatchesInvoice(e, invoiceHistory)) row.credit += e.amount;
+                          }
                           else if (e.account === "cash" || e.tag.includes("نقدی")) row.cash += e.amount;
                           else if (e.account === "card" || e.account === "transit" || e.tag.includes("کارت")) row.card += e.amount;
                           grouped.set(e.date, row);
@@ -2675,7 +2698,7 @@ function Dashboard() {
                   const dayInvoices = invoiceHistory.filter((r) => r.type === "sale" && r.date === selectedSalesDate);
                   const card = dayRows.filter((e) => e.tag !== "فروش نسیه" && (e.account === "card" || e.account === "transit" || e.tag.includes("کارت"))).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account !== "cash").reduce((a,p)=>a+p.amount,0),0);
                   const cash = dayRows.filter((e) => e.tag !== "فروش نسیه" && (e.account === "cash" || e.tag.includes("نقدی"))).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account === "cash").reduce((a,p)=>a+p.amount,0),0);
-                  const credit = dayRows.filter((e) => e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
+                  const credit = dayRows.filter((e) => (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) && !creditEntryMatchesInvoice(e, dayInvoices)).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
                   return <div className="sales-day-detail"><div className="sales-day-detail-head"><b>جزئیات {jalali(selectedSalesDate)}</b><button className="text-link" onClick={() => setSelectedSalesDate(null)}>بستن</button></div><div className="sales-day-metrics"><div><small>فروش کارت‌خوان</small><b>{fmt(card)} تومان</b></div><div><small>فروش نقدی</small><b>{fmt(cash)} تومان</b></div><div><small>فروش نسیه</small><b>{fmt(credit)} تومان</b></div><div><small>جمع فروش بدون نسیه</small><b>{fmt(card + cash)} تومان</b></div></div>{dayRows.map((e)=><button className="sales-detail-line" key={e.id} onClick={()=>setDetailEntry(e)}><span>{e.title}<small>{e.tag} · {e.time}</small></span><b>{fmt(e.amount)} تومان</b></button>)}{dayInvoices.map((r)=><div className="sales-invoice-detail" key={r.id}><b>فاکتور فروش · {r.supplier || "مشتری"}</b><small>{r.lines.map(line=>`${line.name} (${fmt(line.qty)} عدد)`).join("، ")}</small><span>کل فاکتور: {fmt(r.total)} · پرداخت‌شده: {fmt(r.paid)} · نسیه: {fmt(Math.max(0,r.total-r.paid))} تومان</span></div>)}</div>;
                 })()}
               </section>
@@ -3397,13 +3420,13 @@ function Dashboard() {
             const salesInvoices = invoiceHistory.filter((r) => r.type === "sale" && r.date >= from && r.date <= to);
             const cardSales = sales.filter((e) => e.tag !== "فروش نسیه" && (e.account === "card" || e.account === "transit" || e.tag.includes("کارت"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account !== "cash").reduce((a,p)=>a+p.amount,0),0);
             const cashSales = sales.filter((e) => e.tag !== "فروش نسیه" && (e.account === "cash" || e.tag.includes("نقدی"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account === "cash").reduce((a,p)=>a+p.amount,0),0);
-            const creditSales = sales.filter((e) => e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
+            const creditSales = sales.filter((e) => (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) && !creditEntryMatchesInvoice(e, salesInvoices)).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
             const purchaseInvoices = invoiceHistory.filter((r) => r.type === "purchase" && r.date >= from && r.date <= to);
             const manualPurchases = inRange.filter((e) => ["خرید کالا", "خرید نسیه", "خرید"].includes(e.tag)).reduce((sum,e)=>sum+e.amount,0);
             const purchaseTotal = purchaseInvoices.reduce((sum,r)=>sum+r.total,0) + manualPurchases;
             const payments = inRange.filter((e) => e.kind === "out").reduce((sum,e)=>sum+e.amount,0);
             const balancesAtEnd: AccountBalances = { ...openingBalances };
-            entries.filter((e) => e.date <= to && e.account).forEach((e) => { const key = e.account as AccountSource; balancesAtEnd[key] += e.kind === "in" ? e.amount : -e.amount; });
+            entries.filter((e) => e.date <= to && e.account && !isCreditSaleFaceEntry(e)).forEach((e) => { const key = e.account as AccountSource; balancesAtEnd[key] += e.kind === "in" ? e.amount : -e.amount; });
             const supplierOutstanding = Math.max(0, invoiceHistory.filter((r)=>r.type === "purchase" && r.date <= to).reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0) + entries.filter((e)=>e.date<=to && e.tag === "خرید نسیه").reduce((sum,e)=>sum+e.amount,0) - entries.filter((e)=>e.date<=to && e.tag === "پرداخت بدهی").reduce((sum,e)=>sum+e.amount,0));
             return <section className="panel report-range-panel">
               <div className="panel-head"><div><h2>گزارش حسابداری در بازه دلخواه</h2><p>از تاریخ شروع تا تاریخ پایان؛ جمع فروش، خرید، پرداخت‌ها و مانده حساب‌ها</p></div></div>
@@ -4424,7 +4447,7 @@ function CalendarView({
         const key = e.tag || "سایر رویدادها";
         const g = map.get(key) || { count: 0, income: 0, outcome: 0 };
         g.count++;
-        if (e.kind === "in") g.income += e.amount;
+        if (e.kind === "in") g.income += receivedEntryAmount(e);
         else g.outcome += e.amount;
         map.set(key, g);
         return map;
@@ -4433,7 +4456,7 @@ function CalendarView({
   );
   const dayIncome = selectedEntries
     .filter((e) => e.kind === "in")
-    .reduce((a, e) => a + e.amount, 0);
+    .reduce((a, e) => a + receivedEntryAmount(e), 0);
   const dayOutcome = selectedEntries
     .filter((e) => e.kind === "out")
     .reduce((a, e) => a + e.amount, 0);
@@ -4521,9 +4544,7 @@ function CalendarView({
                 <span>فروش نسیه</span>
                 <b>
                   {fmt(
-                    selectedEntries
-                      .filter((e) => e.tag === "فروش نسیه")
-                      .reduce((a, e) => a + e.amount, 0) +
+                    legacyCreditEntriesTotal(selectedEntries, selectedInvoices) +
                     selectedInvoices
                       .filter((r) => r.type === "sale")
                       .reduce((a, r) => a + Math.max(0, r.total - r.paid), 0),
