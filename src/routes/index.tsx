@@ -363,7 +363,7 @@ function Dashboard() {
     [openingBalances, setOpeningBalances] = useState<AccountBalances>(emptyBalances),
     [personBalances, setPersonBalances] = useState<PersonBalances>({ manager: 0, partner: 0 }),
     [personAccountEvents, setPersonAccountEvents] = useState<any[]>([]),
-    [personAccountPerson, setPersonAccountPerson] = useState<"manager" | "partner">("manager"),
+    [personAccountPerson, setPersonAccountPerson] = useState<"manager" | "partner">("manager"),\n    [personAccountView, setPersonAccountView] = useState<"select" | "detail">("select"),
     [personAccountDirection, setPersonAccountDirection] = useState<"claim" | "debt">("claim"),
     [personAccountCounterparty, setPersonAccountCounterparty] = useState(""),
     [personAccountAmount, setPersonAccountAmount] = useState(""),
@@ -2736,7 +2736,7 @@ function Dashboard() {
             const totalClaim = records.filter((r:any) => r.direction === "claim").reduce((n:number,r:any) => n + remainingFor(r), 0);
             const totalDebt = records.filter((r:any) => r.direction === "debt").reduce((n:number,r:any) => n + remainingFor(r), 0);
             const normalizeMoney = (v:string) => Number(String(v || "").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬,،\\s]/g,""));
-            return <section className="panel">
+            if (personAccountView === "select") return <section className="panel"><div className="panel-head"><div><h2>طلب و بدهی</h2><p>حساب موردنظر را انتخاب کن</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div><div className="account-cards"><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("manager");setPersonAccountView("detail");}}><b>مدیر</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("partner");setPersonAccountView("detail");}}><b>شریک</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button></div></section>;\n            return <section className="panel">
               <div className="panel-head"><div><h2>دفتر حساب مدیر و شریک</h2><p>طلب‌ها، بدهی‌ها و پرداخت‌های هر شخص با تاریخ و ماندهٔ دقیق</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
               <div className="account-cards">
                 <button className={personAccountPerson==="manager"?"btn btn-primary":"btn btn-outline"} onClick={()=>setPersonAccountPerson("manager")}>مدیر</button>
