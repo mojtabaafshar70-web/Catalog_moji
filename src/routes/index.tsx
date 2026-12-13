@@ -929,6 +929,7 @@ function Dashboard() {
         cloudLedgerBaselineRef.current = {
           entries: cloudEntries,
           invoices: cloudInvoices,
+          personAccountEvents: Array.isArray(remote.personAccountEvents) ? remote.personAccountEvents : [],
           openingBalances: remote.openingBalances ?? null,
           personBalances: remote.personBalances && typeof remote.personBalances === "object" ? remote.personBalances : {},
         };
