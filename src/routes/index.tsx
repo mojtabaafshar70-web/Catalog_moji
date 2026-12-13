@@ -585,7 +585,7 @@ function Dashboard() {
       const key = normalizedName(product.name || "");
       if (key) uniqueProducts.set(key, product);
     }
-    const existing = await rest(`/rest/v1/products?select=id,legacy_id,name&is_active=eq.true`, {}, token);
+    const existing = await rest(`/rest/v1/products?select=id,legacy_id,name`, {}, token);
     const byLegacyId = new Map((existing || []).filter((p: any) => p.legacy_id !== null && p.legacy_id !== undefined).map((p: any) => [String(p.legacy_id), p]));
     const byName = new Map((existing || []).map((p: any) => [normalizedName(String(p.name || "")), p]));
     for (const p of uniqueProducts.values()) {
