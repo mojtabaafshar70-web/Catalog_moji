@@ -3340,6 +3340,7 @@ function Dashboard() {
               onEditEntry={role === "manager" ? editEntry : undefined}
               onDeleteEntry={role === "manager" ? deleteEntry : undefined}
               onDetailsEntry={setDetailEntry}
+              onEditInvoice={role === "manager" ? editInvoiceRecord : undefined}
             />
           )}
           {page === "reports" && (() => {
@@ -4304,6 +4305,7 @@ function CalendarView({
   onEditEntry,
   onDeleteEntry,
   onDetailsEntry,
+  onEditInvoice,
 }: {
   entries: Entry[];
   invoices: InvoiceRecord[];
@@ -4312,6 +4314,7 @@ function CalendarView({
   onEditEntry?: (e: Entry) => void;
   onDeleteEntry?: (e: Entry) => void;
   onDetailsEntry?: (e: Entry) => void;
+  onEditInvoice?: (r: InvoiceRecord) => void;
 }) {
   const [anchor, setAnchor] = useState(todayISO());
   const anchorDate = new Date(`${anchor}T12:00:00`);
@@ -4443,7 +4446,10 @@ function CalendarView({
                   {fmt(
                     selectedEntries
                       .filter((e) => e.tag === "فروش نسیه")
-                      .reduce((a, e) => a + e.amount, 0),
+                      .reduce((a, e) => a + e.amount, 0) +
+                    selectedInvoices
+                      .filter((r) => r.type === "sale")
+                      .reduce((a, r) => a + Math.max(0, r.total - r.paid), 0),
                   )}{" "}
                   تومان
                 </b>
@@ -4493,6 +4499,11 @@ function CalendarView({
               پرداخت‌شده: {fmt(record.paid)} · مانده: {fmt(Math.max(0, record.total - record.paid))}{" "}
               تومان
             </small>
+            {onEditInvoice && (
+              <button className="btn btn-outline calendar-invoice-edit" onClick={() => onEditInvoice(record)}>
+                <Edit3 size={15} /> ویرایش جزئیات فاکتور
+              </button>
+            )}
             {record.lines.map((line) => (
               <div className="sale-line" key={line.id}>
                 <span>
