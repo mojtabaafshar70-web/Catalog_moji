@@ -1254,6 +1254,7 @@ function Dashboard() {
     purchases: "خرید کالا و فاکتورها",
     expenses: "هزینه‌ها و پرداخت‌ها",
     accounts: "حساب‌ها و اشخاص",
+    peopleAccounts: "طلب و بدهی مدیر و شریک",
     inventory: "انبار و موجودی کالا",
     webOrders: "سفارش‌های فروشگاه اینترنتی",
     missingOrders: "سفارشات ناموجود",
