@@ -1511,13 +1511,7 @@ function Dashboard() {
         date: activityDate,
         total: n,
         paid,
-        lines: [{
-          id: now + 1,
-          name: activityDetail.trim() || "فروش ثبت سریع",
-          category: "سایر",
-          qty: 1,
-          unitPrice: n,
-        }],
+        lines: [],
         payments: paid > 0 ? [{
           id: now + 2,
           amount: paid,
@@ -1526,6 +1520,19 @@ function Dashboard() {
         }] : [],
       };
       setInvoiceHistory((v) => [saleRecord, ...v]);
+      if (paid > 0) {
+        setEntries((v) => [{
+          id: now + 3,
+          title: `دریافت اولیه فروش نسیه · ${title.trim()}`,
+          detail: `پرداخت هنگام ثبت فروش به مبلغ کل ${fmt(n)} تومان · ${activityDetail.trim()}`,
+          amount: paid,
+          kind: "in",
+          time: new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(new Date()),
+          tag: "دریافت اولیه فروش نسیه",
+          date: activityDate,
+          account: accountSource,
+        }, ...v]);
+      }
       notify(`فروش نسیه ثبت شد؛ مبلغ کل ${fmt(n)}، پرداخت ${fmt(paid)} و مانده ${fmt(n - paid)} تومان.`);
       setShowAdd(false);
       setEditingId(null);
