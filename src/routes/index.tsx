@@ -586,8 +586,13 @@ function Dashboard() {
       if (key) uniqueProducts.set(key, product);
     }
     const existing = await rest(`/rest/v1/products?select=id,legacy_id,name`, {}, token);
-    const byLegacyId = new Map((existing || []).filter((p: any) => p.legacy_id !== null && p.legacy_id !== undefined).map((p: any) => [String(p.legacy_id), p]));
-    const byName = new Map((existing || []).map((p: any) => [normalizedName(String(p.name || "")), p]));
+    type ExistingProductRow = { id: string | number; legacy_id?: string | number | null; name?: string | null };
+    const byLegacyId = new Map<string, ExistingProductRow>();
+    const byName = new Map<string, ExistingProductRow>();
+    for (const item of (existing || []) as ExistingProductRow[]) {
+      if (item.legacy_id !== null && item.legacy_id !== undefined) byLegacyId.set(String(item.legacy_id), item);
+      byName.set(normalizedName(String(item.name || "")), item);
+    }
     for (const p of uniqueProducts.values()) {
       const row = {
         legacy_id: p.id, name: p.name, category_id: catMap.get(p.category) || null,
