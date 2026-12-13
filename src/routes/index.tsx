@@ -59,6 +59,7 @@ type Page =
   | "purchases"
   | "expenses"
   | "accounts"
+  | "peopleAccounts"
   | "inventory"
   | "webOrders"
   | "missingOrders"
@@ -145,14 +146,14 @@ function mergeLedgerItems(base: any[], local: any[], remote: any[]) {
 }
 function mergeCloudLedger(base: any, local: any, remote: any) {
   const entries = mergeLedgerItems(base?.entries || [], local?.entries || [], remote?.entries || []);
-  const invoices = mergeLedgerItems(base?.invoices || [], local?.invoices || [], remote?.invoices || []);
+  const invoices = mergeLedgerItems(base?.invoices || [], local?.invoices || [], remote?.invoices || []);\n  const personAccountEvents = mergeLedgerItems(base?.personAccountEvents || [], local?.personAccountEvents || [], remote?.personAccountEvents || []);
   const personBalances = { ...(remote?.personBalances || {}) };
   const keys = new Set([
     ...Object.keys(base?.personBalances || {}),
     ...Object.keys(local?.personBalances || {}),
     ...Object.keys(remote?.personBalances || {}),
   ]);
-  let conflicts = entries.conflicts + invoices.conflicts;
+  let conflicts = entries.conflicts + invoices.conflicts + personAccountEvents.conflicts;
   for (const key of keys) {
     const bv = base?.personBalances?.[key], lv = local?.personBalances?.[key], rv = remote?.personBalances?.[key];
     const lc = !sameLedgerValue(lv, bv), rc = !sameLedgerValue(rv, bv);
@@ -166,7 +167,7 @@ function mergeCloudLedger(base: any, local: any, remote: any) {
     ? local?.openingBalances : remote?.openingBalances;
   if (localOpeningChanged && remoteOpeningChanged) conflicts++;
   return {
-    state: { ...remote, entries: entries.items, invoices: invoices.items, personBalances, openingBalances },
+    state: { ...remote, entries: entries.items, invoices: invoices.items, personAccountEvents: personAccountEvents.items, personBalances, openingBalances },
     conflicts,
   };
 }
@@ -361,6 +362,14 @@ function Dashboard() {
     ]),
     [openingBalances, setOpeningBalances] = useState<AccountBalances>(emptyBalances),
     [personBalances, setPersonBalances] = useState<PersonBalances>({ manager: 0, partner: 0 }),
+    [personAccountEvents, setPersonAccountEvents] = useState<any[]>([]),
+    [personAccountPerson, setPersonAccountPerson] = useState<"manager" | "partner">("manager"),
+    [personAccountDirection, setPersonAccountDirection] = useState<"claim" | "debt">("claim"),
+    [personAccountCounterparty, setPersonAccountCounterparty] = useState(""),
+    [personAccountAmount, setPersonAccountAmount] = useState(""),
+    [personAccountDate, setPersonAccountDate] = useState(todayISO()),
+    [personAccountNote, setPersonAccountNote] = useState(""),
+    [personAccountPaymentDrafts, setPersonAccountPaymentDrafts] = useState<Record<string, { amount: string; date: string }>>({}),
     [personBalanceDraft, setPersonBalanceDraft] = useState<PersonBalances>({
       manager: 0,
       partner: 0,
@@ -924,7 +933,7 @@ function Dashboard() {
         };
         cloudLedgerRevisionRef.current = Number(result?.revision || 1);
         setEntries(cloudEntries);
-        setInvoiceHistory(cloudInvoices);
+        setInvoiceHistory(cloudInvoices);\n        setPersonAccountEvents(Array.isArray(remote.personAccountEvents) ? remote.personAccountEvents : []);
         const opening = remote.openingBalances && typeof remote.openingBalances === "object"
           ? { ...emptyBalances, ...remote.openingBalances } : emptyBalances;
         setOpeningBalances(opening);
@@ -974,7 +983,7 @@ function Dashboard() {
           cloudLedgerBaselineRef.current = remote;
           cloudLedgerRevisionRef.current = Number(result.revision);
           setEntries(merged.state.entries || []);
-          setInvoiceHistory(merged.state.invoices || []);
+          setInvoiceHistory(merged.state.invoices || []);\n          setPersonAccountEvents(merged.state.personAccountEvents || []);
           const opening = merged.state.openingBalances && typeof merged.state.openingBalances === "object"
             ? { ...emptyBalances, ...merged.state.openingBalances } : emptyBalances;
           setOpeningBalances(opening);
@@ -2331,7 +2340,7 @@ function Dashboard() {
                 <Stat icon={<Wallet />} label="موجودی کارت فروشگاه و نقدی" value={fmt(accountBalances.card + accountBalances.cash)} unit="تومان" onClick={() => openAccountEditor("all")} />
                 <Stat icon={<TrendingUp />} label="فروش ثبت‌شده" value={fmt(income)} unit="تومان" onClick={() => setPage("sales")} />
                 <Stat icon={<TrendingDown />} label="خرید و هزینه" value={fmt(outcome)} unit="تومان" onClick={() => setPage("expenses")} />
-                <Stat icon={<Activity />} label="طلب و بدهی" value={fmt(Math.abs(personBalances.manager) + Math.abs(personBalances.partner) + supplierDebt + creditSales)} unit="تومان" onClick={() => setPage("accounts")} />
+                <Stat icon={<Activity />} label="طلب و بدهی" value={fmt(Math.abs(personBalances.manager) + Math.abs(personBalances.partner) + supplierDebt + creditSales)} unit="تومان" onClick={() => setPage("peopleAccounts")} />
               </section>
               <div className="dashboard-grid">
                 <section className="panel">
@@ -2719,6 +2728,54 @@ function Dashboard() {
               />
             </section>
           )}
+          {page === "peopleAccounts" && (() => {
+            const personLabel = personAccountPerson === "manager" ? "مدیر" : "شریک";
+            const records = personAccountEvents.filter((e:any) => e.person === personAccountPerson && e.kind === "record");
+            const payments = personAccountEvents.filter((e:any) => e.person === personAccountPerson && e.kind === "payment");
+            const remainingFor = (record:any) => Math.max(0, Number(record.amount || 0) - payments.filter((p:any) => p.targetId === record.id).reduce((n:number,p:any) => n + Number(p.amount || 0), 0));
+            const totalClaim = records.filter((r:any) => r.direction === "claim").reduce((n:number,r:any) => n + remainingFor(r), 0);
+            const totalDebt = records.filter((r:any) => r.direction === "debt").reduce((n:number,r:any) => n + remainingFor(r), 0);
+            const normalizeMoney = (v:string) => Number(String(v || "").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬,،\\s]/g,""));
+            return <section className="panel">
+              <div className="panel-head"><div><h2>دفتر حساب مدیر و شریک</h2><p>طلب‌ها، بدهی‌ها و پرداخت‌های هر شخص با تاریخ و ماندهٔ دقیق</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="account-cards">
+                <button className={personAccountPerson==="manager"?"btn btn-primary":"btn btn-outline"} onClick={()=>setPersonAccountPerson("manager")}>مدیر</button>
+                <button className={personAccountPerson==="partner"?"btn btn-primary":"btn btn-outline"} onClick={()=>setPersonAccountPerson("partner")}>شریک</button>
+              </div>
+              <div className="account-cards">
+                <div className="panel account-box"><span>طلب از دیگران</span><b>{fmt(totalClaim)} تومان</b></div>
+                <div className="panel account-box"><span>بدهی به دیگران</span><b>{fmt(totalDebt)} تومان</b></div>
+              </div>
+              {role === "manager" && <div className="settlement-card">
+                <h3>ثبت رویداد برای {personLabel}</h3>
+                <label>نوع حساب<select className="form-input" value={personAccountDirection} onChange={e=>setPersonAccountDirection(e.target.value as "claim"|"debt")}><option value="claim">طلب از</option><option value="debt">بدهی به</option></select></label>
+                <label>نام شخص / طرف حساب<input className="form-input" value={personAccountCounterparty} onChange={e=>setPersonAccountCounterparty(e.target.value)} placeholder="نام شخص را وارد کن"/></label>
+                <label>مبلغ (تومان)<input className="form-input" inputMode="numeric" value={personAccountAmount} onChange={e=>setPersonAccountAmount(e.target.value)} placeholder="مبلغ"/></label>
+                <label>تاریخ<input className="form-input" type="date" value={personAccountDate} onChange={e=>setPersonAccountDate(e.target.value)}/></label>
+                <label>شرح (اختیاری)<input className="form-input" value={personAccountNote} onChange={e=>setPersonAccountNote(e.target.value)} placeholder="توضیحات رویداد"/></label>
+                <button className="btn btn-primary" disabled={!personAccountCounterparty.trim() || normalizeMoney(personAccountAmount)<=0} onClick={()=>{
+                  const amountValue=normalizeMoney(personAccountAmount);
+                  const row={id:"pa-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:personAccountPerson,kind:"record",direction:personAccountDirection,counterparty:personAccountCounterparty.trim(),amount:amountValue,date:personAccountDate,note:personAccountNote.trim(),createdAt:new Date().toISOString()};
+                  setPersonAccountEvents(v=>[row,...v]);setPersonAccountCounterparty("");setPersonAccountAmount("");setPersonAccountNote("");notify("رویداد حساب "+personLabel+" ثبت شد.");
+                }}>ثبت طلب / بدهی</button>
+              </div>}
+              <div className="panel-head"><h3>سوابق {personLabel}</h3></div>
+              {[...records].sort((a:any,b:any)=>String(b.date).localeCompare(String(a.date))).map((record:any)=><div className="sales-day-detail" key={record.id}>
+                <div className="sales-day-detail-head"><b>{record.direction==="claim"?"طلب از":"بدهی به"} {record.counterparty}</b><span>{jalali(record.date)}</span></div>
+                <div>مبلغ اولیه: {fmt(record.amount)} تومان</div><div>مانده: <b>{fmt(remainingFor(record))} تومان</b></div>
+                {record.note && <small>{record.note}</small>}
+                {payments.filter((p:any)=>p.targetId===record.id).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت / تسویه · {jalali(p.date)}</span><b>{fmt(p.amount)} تومان</b></div>)}
+                {role==="manager" && remainingFor(record)>0 && <div className="settlement-tools"><label>مبلغ پرداخت / تسویه<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts[record.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:e.target.value,date:v[record.id]?.date||todayISO()}}))}/></label><label>تاریخ پرداخت<input className="form-input" type="date" value={personAccountPaymentDrafts[record.id]?.date||todayISO()} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:v[record.id]?.amount||"",date:e.target.value}}))}/></label><button className="btn btn-outline" disabled={normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")<=0 || normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")>remainingFor(record)} onClick={()=>{
+                  const draft=personAccountPaymentDrafts[record.id];const amountValue=normalizeMoney(draft?.amount||"");if(!draft||amountValue<=0||amountValue>remainingFor(record))return;
+                  setPersonAccountEvents(v=>[{id:"pap-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:personAccountPerson,kind:"payment",targetId:record.id,amount:amountValue,date:draft.date,createdAt:new Date().toISOString()},...v]);
+                  setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:"",date:draft.date}}));notify("پرداخت ثبت شد و مانده به‌روزرسانی شد.");
+                }}>ثبت پرداخت</button><button className="btn btn-primary" onClick={()=>{
+                  const rest=remainingFor(record);setPersonAccountEvents(v=>[{id:"pap-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:personAccountPerson,kind:"payment",targetId:record.id,amount:rest,date:personAccountPaymentDrafts[record.id]?.date||todayISO(),createdAt:new Date().toISOString(),note:"تسویه کامل"},...v]);notify("تسویه کامل ثبت شد.");
+                }}>تسویه کامل</button></div>}
+              </div>)}
+              {records.length===0 && <p className="empty-sales">هنوز برای {personLabel} طلب یا بدهی ثبت نشده است.</p>}
+            </section>;
+          })()}
           {page === "accounts" && (
             <>
               {role === "manager" && (
