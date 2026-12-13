@@ -3691,6 +3691,35 @@ function Dashboard() {
           </footer>
         </div>
       </main>
+      <nav className="mobile-tabbar">
+        {(role === "manager"
+          ? [
+              { id: "home" as Page, label: "خانه", icon: LayoutDashboard },
+              { id: "sales" as Page, label: "فروش", icon: TrendingUp },
+              { id: "tina" as Page, label: "تینا", icon: Bot },
+              { id: "purchases" as Page, label: "خرید", icon: ShoppingBag },
+              { id: "settings" as Page, label: "تنظیمات", icon: Settings },
+            ]
+          : [
+              { id: "calendar" as Page, label: "تقویم", icon: CalendarDays },
+              { id: "sales" as Page, label: "فروش", icon: TrendingUp },
+              { id: "purchases" as Page, label: "خرید", icon: ShoppingBag },
+              { id: "inventory" as Page, label: "کاتالوگ", icon: Boxes },
+              { id: "webOrders" as Page, label: "سفارش‌ها", icon: ShoppingBag },
+              { id: "expenses" as Page, label: "هزینه‌ها", icon: ArrowUpLeft },
+              { id: "accounts" as Page, label: "حساب‌ها", icon: Wallet },
+            ]
+        ).map((n) => (
+          <button
+            key={n.id}
+            className={page === n.id ? "mobile-tab active" : "mobile-tab"}
+            onClick={() => setPage(n.id)}
+          >
+            <n.icon size={19} />
+            <span>{n.label}</span>
+          </button>
+        ))}
+      </nav>
       {managerCodeModal && (
         <div
           className="modal-backdrop"
