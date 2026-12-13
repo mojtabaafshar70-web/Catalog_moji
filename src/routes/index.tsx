@@ -3416,7 +3416,7 @@ function Dashboard() {
             const from = reportFrom <= reportTo ? reportFrom : reportTo;
             const to = reportFrom <= reportTo ? reportTo : reportFrom;
             const inRange = entries.filter((e) => e.date >= from && e.date <= to);
-            const sales = inRange.filter((e) => e.tag.includes("فروش") && !["مرجوعی فروش", "دریافت فروش"].includes(e.tag));
+            const sales = inRange.filter((e) => e.tag.includes("فروش") && !["مرجوعی فروش", "دریافت فروش", "دریافت اولیه فروش نسیه"].includes(e.tag));
             const salesInvoices = invoiceHistory.filter((r) => r.type === "sale" && r.date >= from && r.date <= to);
             const cardSales = sales.filter((e) => e.tag !== "فروش نسیه" && (e.account === "card" || e.account === "transit" || e.tag.includes("کارت"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account !== "cash").reduce((a,p)=>a+p.amount,0),0);
             const cashSales = sales.filter((e) => e.tag !== "فروش نسیه" && (e.account === "cash" || e.tag.includes("نقدی"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account === "cash").reduce((a,p)=>a+p.amount,0),0);
