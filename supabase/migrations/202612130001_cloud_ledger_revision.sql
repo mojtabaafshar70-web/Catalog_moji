@@ -31,6 +31,7 @@ as $$
 declare
   v_actor uuid;
   v_row record;
+  v_before jsonb;
 begin
   v_actor := auth.uid();
   if v_actor is null or not exists (
@@ -103,6 +104,8 @@ begin
     raise exception 'panel state not initialized';
   end if;
 
+  v_before := v_row.state;
+
   if p_expected_revision is null or p_expected_revision <> v_row.revision then
     return jsonb_build_object(
       'ok', false,
@@ -123,7 +126,7 @@ begin
     v_actor,
     'shop_panel_state_sync_v2',
     'shop_panel_state',
-    coalesce((select s.state from public.shop_panel_state s where s.id = 1), '{}'::jsonb),
+    coalesce(v_before, '{}'::jsonb),
     jsonb_build_object('revision', v_row.revision, 'updated_at', v_row.updated_at)
   );
 
