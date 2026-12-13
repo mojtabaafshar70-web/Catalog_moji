@@ -146,7 +146,8 @@ function mergeLedgerItems(base: any[], local: any[], remote: any[]) {
 }
 function mergeCloudLedger(base: any, local: any, remote: any) {
   const entries = mergeLedgerItems(base?.entries || [], local?.entries || [], remote?.entries || []);
-  const invoices = mergeLedgerItems(base?.invoices || [], local?.invoices || [], remote?.invoices || []);\n  const personAccountEvents = mergeLedgerItems(base?.personAccountEvents || [], local?.personAccountEvents || [], remote?.personAccountEvents || []);
+  const invoices = mergeLedgerItems(base?.invoices || [], local?.invoices || [], remote?.invoices || []);
+  const personAccountEvents = mergeLedgerItems(base?.personAccountEvents || [], local?.personAccountEvents || [], remote?.personAccountEvents || []);
   const personBalances = { ...(remote?.personBalances || {}) };
   const keys = new Set([
     ...Object.keys(base?.personBalances || {}),
@@ -933,7 +934,8 @@ function Dashboard() {
         };
         cloudLedgerRevisionRef.current = Number(result?.revision || 1);
         setEntries(cloudEntries);
-        setInvoiceHistory(cloudInvoices);\n        setPersonAccountEvents(Array.isArray(remote.personAccountEvents) ? remote.personAccountEvents : []);
+        setInvoiceHistory(cloudInvoices);
+        setPersonAccountEvents(Array.isArray(remote.personAccountEvents) ? remote.personAccountEvents : []);
         const opening = remote.openingBalances && typeof remote.openingBalances === "object"
           ? { ...emptyBalances, ...remote.openingBalances } : emptyBalances;
         setOpeningBalances(opening);
@@ -961,6 +963,7 @@ function Dashboard() {
     const snapshot = {
       entries,
       invoices: invoiceHistory,
+      personAccountEvents,
       openingBalances: openingBalancesConfigured ? openingBalances : null,
       personBalances: { ...(baseline.personBalances || {}), ...personBalances },
     };
@@ -983,7 +986,8 @@ function Dashboard() {
           cloudLedgerBaselineRef.current = remote;
           cloudLedgerRevisionRef.current = Number(result.revision);
           setEntries(merged.state.entries || []);
-          setInvoiceHistory(merged.state.invoices || []);\n          setPersonAccountEvents(merged.state.personAccountEvents || []);
+          setInvoiceHistory(merged.state.invoices || []);
+          setPersonAccountEvents(merged.state.personAccountEvents || []);
           const opening = merged.state.openingBalances && typeof merged.state.openingBalances === "object"
             ? { ...emptyBalances, ...merged.state.openingBalances } : emptyBalances;
           setOpeningBalances(opening);
@@ -2736,7 +2740,8 @@ function Dashboard() {
             const totalClaim = records.filter((r:any) => r.direction === "claim").reduce((n:number,r:any) => n + remainingFor(r), 0);
             const totalDebt = records.filter((r:any) => r.direction === "debt").reduce((n:number,r:any) => n + remainingFor(r), 0);
             const normalizeMoney = (v:string) => Number(String(v || "").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬,،\\s]/g,""));
-            if (personAccountView === "select") return <section className="panel"><div className="panel-head"><div><h2>طلب و بدهی</h2><p>حساب موردنظر را انتخاب کن</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div><div className="account-cards"><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("manager");setPersonAccountView("detail");}}><b>مدیر</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("partner");setPersonAccountView("detail");}}><b>شریک</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button></div></section>;\n            return <section className="panel">
+            if (personAccountView === "select") return <section className="panel"><div className="panel-head"><div><h2>طلب و بدهی</h2><p>حساب موردنظر را انتخاب کن</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div><div className="account-cards"><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("manager");setPersonAccountView("detail");}}><b>مدیر</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("partner");setPersonAccountView("detail");}}><b>شریک</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button></div></section>;
+            return <section className="panel">
               <div className="panel-head"><div><h2>دفتر حساب مدیر و شریک</h2><p>طلب‌ها، بدهی‌ها و پرداخت‌های هر شخص با تاریخ و ماندهٔ دقیق</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
               <div className="account-cards">
                 <button className={personAccountPerson==="manager"?"btn btn-primary":"btn btn-outline"} onClick={()=>setPersonAccountPerson("manager")}>مدیر</button>
