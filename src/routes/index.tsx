@@ -278,6 +278,7 @@ function Dashboard() {
     [activityDetail, setActivityDetail] = useState(""),
     [title, setTitle] = useState(""),
     [amount, setAmount] = useState(""),
+    [creditSalePaid, setCreditSalePaid] = useState("0"),
     [activityDate, setActivityDate] = useState(todayISO()),
     [returnProductId, setReturnProductId] = useState<number | "">(""),
     [returnQty, setReturnQty] = useState("1"),
@@ -1496,6 +1497,44 @@ function Dashboard() {
     }
     const incomingTags = ["فروش کارت‌خوان", "فروش نقدی", "فروش نسیه", "وصول نسیه", "سایر دریافت‌ها", "واریز به حساب"];
     const resolvedKind: Entry["kind"] = incomingTags.includes(activityTag) ? "in" : "out";
+    if (activityTag === "فروش نسیه" && !editingId) {
+      const paid = Number(creditSalePaid.replaceAll(",", "").replaceAll("٬", "")) || 0;
+      if (paid < 0 || paid > n) {
+        notify("مبلغ پرداخت‌شده باید بین صفر و مبلغ کل فروش باشد.");
+        return;
+      }
+      const now = Date.now();
+      const saleRecord: InvoiceRecord = {
+        id: now,
+        type: "sale",
+        supplier: title.trim(),
+        date: activityDate,
+        total: n,
+        paid,
+        lines: [{
+          id: now + 1,
+          name: activityDetail.trim() || "فروش ثبت سریع",
+          category: "سایر",
+          qty: 1,
+          unitPrice: n,
+        }],
+        payments: paid > 0 ? [{
+          id: now + 2,
+          amount: paid,
+          account: accountSource,
+          date: activityDate,
+        }] : [],
+      };
+      setInvoiceHistory((v) => [saleRecord, ...v]);
+      notify(`فروش نسیه ثبت شد؛ مبلغ کل ${fmt(n)}، پرداخت ${fmt(paid)} و مانده ${fmt(n - paid)} تومان.`);
+      setShowAdd(false);
+      setEditingId(null);
+      setTitle("");
+      setAmount("");
+      setCreditSalePaid("0");
+      setActivityDetail("");
+      return;
+    }
     if (editingId) {
       setEntries((v) =>
         v.map((e) =>
@@ -2194,7 +2233,7 @@ function Dashboard() {
               <button className="btn btn-outline" onClick={() => setPage("tina")}>
                 <Bot size={17} /> پرسیدن از تینا
               </button>
-              <button className="btn btn-primary" onClick={() => { setEditingId(null); setTitle(""); setActivityDetail(""); setAmount(""); setActivityDate(todayISO()); setShowAdd(true); }}>
+              <button className="btn btn-primary" onClick={() => { setEditingId(null); setTitle(""); setActivityDetail(""); setAmount(""); setCreditSalePaid("0"); setActivityDate(todayISO()); setShowAdd(true); }}>
                 <Plus size={17} /> ثبت سریع
               </button>
             </div>}
@@ -3811,6 +3850,7 @@ function Dashboard() {
               value={activityTag}
               onChange={(e) => {
                 setActivityTag(e.target.value);
+                if (e.target.value !== "فروش نسیه") setCreditSalePaid("0");
                 if (e.target.value === "فروش نقدی") setAccountSource("cash");
                 else if (e.target.value === "فروش کارت‌خوان") setAccountSource("card");
                 else if (
@@ -3882,24 +3922,54 @@ function Dashboard() {
               onChange={(e) => setActivityDetail(e.target.value)}
               placeholder="تعداد، شماره فاکتور، نام مشتری یا توضیح دیگر"
             />
-            <label className="field-label">{activityTag === "مرجوعی فروش" ? "حساب بازپرداخت وجه مشتری" : "منبع دریافت / پرداخت"}</label>
-            <select
-              className="form-input"
-              value={accountSource}
-              onChange={(e) => setAccountSource(e.target.value as AccountSource)}
-            >
-              <option value="cash">موجودی نقدی</option>
-              <option value="card">کارت فروشگاه</option>
-              {activityTag !== "مرجوعی فروش" && <option value="transit">وجوه در راه کارت‌خوان</option>}
-            </select>
-            <label className="field-label">مبلغ به تومان</label>
+            {activityTag !== "فروش نسیه" && (
+              <>
+                <label className="field-label">{activityTag === "مرجوعی فروش" ? "حساب بازپرداخت وجه مشتری" : "منبع دریافت / پرداخت"}</label>
+                <select
+                  className="form-input"
+                  value={accountSource}
+                  onChange={(e) => setAccountSource(e.target.value as AccountSource)}
+                >
+                  <option value="cash">موجودی نقدی</option>
+                  <option value="card">کارت فروشگاه</option>
+                  {activityTag !== "مرجوعی فروش" && <option value="transit">وجوه در راه کارت‌خوان</option>}
+                </select>
+              </>
+            )}
+            <label className="field-label">{activityTag === "فروش نسیه" ? "مبلغ کل فروش به تومان" : "مبلغ به تومان"}</label>
             <input
               className="form-input"
               inputMode="numeric"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder="مبلغ را وارد کن"
+              placeholder={activityTag === "فروش نسیه" ? "مثلاً ۲۴۰۰۰۰۰" : "مبلغ را وارد کن"}
             />
+            {activityTag === "فروش نسیه" && (
+              <>
+                <label className="field-label">مبلغی که مشتری پرداخت کرده</label>
+                <input
+                  className="form-input"
+                  inputMode="numeric"
+                  value={creditSalePaid}
+                  onChange={(e) => setCreditSalePaid(e.target.value)}
+                  placeholder="مثلاً ۴۷۰۰۰۰؛ اگر چیزی نداده صفر"
+                />
+                {Number(creditSalePaid.replaceAll(",", "").replaceAll("٬", "")) > 0 && (
+                  <>
+                    <label className="field-label">حساب دریافت مبلغ پرداخت‌شده</label>
+                    <select className="form-input" value={accountSource} onChange={(e) => setAccountSource(e.target.value as AccountSource)}>
+                      <option value="cash">موجودی نقدی</option>
+                      <option value="card">کارت فروشگاه</option>
+                      <option value="transit">وجوه در راه کارت‌خوان</option>
+                    </select>
+                  </>
+                )}
+                <div className="invoice-total">
+                  <span>مانده نسیه مشتری</span>
+                  <b>{fmt(Math.max(0, (Number(amount.replaceAll(",", "").replaceAll("٬", "")) || 0) - (Number(creditSalePaid.replaceAll(",", "").replaceAll("٬", "")) || 0)))} تومان</b>
+                </div>
+              </>
+            )}
             <label className="field-label">تاریخ فعالیت</label>
             <PersianDateInput value={activityDate} onChange={setActivityDate}/>
             <small className="date-hint">تاریخ شمسی: {jalali(activityDate)}</small>
