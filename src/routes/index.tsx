@@ -123,7 +123,7 @@ type InvoiceRecord = {
 };
 
 function isCreditSaleFaceEntry(entry: Entry) {
-  return entry.kind === "in" && entry.tag === "فروش نسیه";
+  return entry.kind === "in" && entry.tag.includes("فروش") && entry.tag.includes("نسیه");
 }
 function creditEntryMatchesInvoice(entry: Entry, invoices: InvoiceRecord[]) {
   if (!isCreditSaleFaceEntry(entry)) return false;
