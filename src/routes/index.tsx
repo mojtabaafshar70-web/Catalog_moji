@@ -2329,19 +2329,9 @@ function Dashboard() {
               </section>
               <section className="stats-grid">
                 <Stat icon={<Wallet />} label="موجودی کارت فروشگاه و نقدی" value={fmt(accountBalances.card + accountBalances.cash)} unit="تومان" onClick={() => openAccountEditor("all")} />
-                <Stat icon={<TrendingUp />} label="فروش ثبت‌شده" value={fmt(income)} unit="تومان" />
-                <Stat
-                  icon={<TrendingDown />}
-                  label="خرید و هزینه"
-                  value={fmt(outcome)}
-                  unit="تومان"
-                />
-                <Stat
-                  icon={<ClockIcon />}
-                  label="وجوه در راه کارت‌خوان"
-                  value={fmt(accountBalances.transit)}
-                  unit="تومان"
-                />
+                <Stat icon={<TrendingUp />} label="فروش ثبت‌شده" value={fmt(income)} unit="تومان" onClick={() => setPage("sales")} />
+                <Stat icon={<TrendingDown />} label="خرید و هزینه" value={fmt(outcome)} unit="تومان" onClick={() => setPage("expenses")} />
+                <Stat icon={<Activity />} label="طلب و بدهی" value={fmt(Math.abs(personBalances.manager) + Math.abs(personBalances.partner) + supplierDebt + creditSales)} unit="تومان" onClick={() => setPage("accounts")} />
               </section>
               <div className="dashboard-grid">
                 <section className="panel">
@@ -2828,12 +2818,12 @@ function Dashboard() {
                   <div className="panel account-box"><CreditCard /><span>موجودی کارت فروشگاه</span><b>{fmt(accountBalances.card)} تومان</b><small>فقط مشاهده</small></div>
                   <div className="panel account-box"><Wallet /><span>موجودی نقدی</span><b>{fmt(accountBalances.cash)} تومان</b><small>فقط مشاهده</small></div>
                 </>}
-                <div className="panel account-box">
+                <button type="button" className="panel account-box account-box-button" onClick={() => { setPersonBalanceDraft(personBalances); document.querySelector(".person-balance-editor")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>
                   <Activity />
-                  <span>وجوه در راه کارت‌خوان</span>
-                  <b>{fmt(accountBalances.transit)} تومان</b>
-                  <small>مبالغ تسویه‌نشده، در صورت ثبت جداگانه</small>
-                </div>
+                  <span>طلب و بدهی مدیر و شریک</span>
+                  <b>{fmt(Math.abs(personBalances.manager) + Math.abs(personBalances.partner))} تومان</b>
+                  <small>برای مشاهده و ویرایش حساب مدیر و شریک لمس کن</small>
+                </button>
               </div>
               <section className="panel account-obligations">
                 <div className="panel-head">
