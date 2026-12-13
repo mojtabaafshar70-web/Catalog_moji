@@ -579,13 +579,29 @@ function Dashboard() {
       const imageUrl = await uploadLocalProductImage(p.imageUrl, token);
       uploaded.push(imageUrl === p.imageUrl ? p : { ...p, imageUrl });
     }
-    const rows = uploaded.map(p => ({
-      legacy_id: p.id, name: p.name, category_id: catMap.get(p.category) || null,
-      purchase_price: Math.max(0, Number(p.buy || 0)), sale_price: Math.max(0, Number(p.sell || 0)),
-      stock: Math.max(0, Number(p.stock || 0)), discount_percent: Math.max(0, Math.min(100, Number(p.discount || 0))),
-      discount_until: p.discountUntil || null, image_url: p.imageUrl || null, is_active: true, show_in_catalog: Number(p.sell || 0) > 0,
-    }));
-    if (rows.length) await rest(`/rest/v1/products?on_conflict=legacy_id`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(rows) }, token);
+    const normalizedName = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase("fa");
+    const uniqueProducts = new Map<string, Product>();
+    for (const product of uploaded) {
+      const key = normalizedName(product.name || "");
+      if (key) uniqueProducts.set(key, product);
+    }
+    const existing = await rest(`/rest/v1/products?select=id,legacy_id,name&is_active=eq.true`, {}, token);
+    const byLegacyId = new Map((existing || []).filter((p: any) => p.legacy_id !== null && p.legacy_id !== undefined).map((p: any) => [String(p.legacy_id), p]));
+    const byName = new Map((existing || []).map((p: any) => [normalizedName(String(p.name || "")), p]));
+    for (const p of uniqueProducts.values()) {
+      const row = {
+        legacy_id: p.id, name: p.name, category_id: catMap.get(p.category) || null,
+        purchase_price: Math.max(0, Number(p.buy || 0)), sale_price: Math.max(0, Number(p.sell || 0)),
+        stock: Math.max(0, Number(p.stock || 0)), discount_percent: Math.max(0, Math.min(100, Number(p.discount || 0))),
+        discount_until: p.discountUntil || null, image_url: p.imageUrl || null, is_active: true, show_in_catalog: Number(p.sell || 0) > 0,
+      };
+      const match = byLegacyId.get(String(p.id)) || byName.get(normalizedName(p.name || ""));
+      if (match?.id) {
+        await rest(`/rest/v1/products?id=eq.${encodeURIComponent(String(match.id))}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) }, token);
+      } else {
+        await rest(`/rest/v1/products`, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) }, token);
+      }
+    }
     return uploaded;
   }
 
