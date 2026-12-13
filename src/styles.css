@@ -384,6 +384,8 @@ html,body,#root,.app-shell{overflow-x:clip;max-width:100%;}
 @media(max-width:560px){.online-order-actions .btn{font-size:9px;padding:6px 8px;min-height:32px}.online-order-card .web-order-top strong{font-size:11px}.customer-card-details>strong{font-size:15px}.shop-floating-cart{left:8px;width:52px;min-height:66px;border-radius:14px}.online-receipt{align-items:flex-start}.online-receipt-link img{width:52px;height:52px}}
 
 /* Hide Netlify's injected free-tier HUD/badge: it was rendering as a broken-image strip over the mobile bottom navigation. */
+iframe[src^="https://app.netlify.com/cdp/"],
+iframe[src^="https://app.netlify.com/cdp/"] *,
 iframe#nl-badge-frame,
 iframe#nl-hud-frame,
 #nl-badge-frame,
