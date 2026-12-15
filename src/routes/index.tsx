@@ -2853,11 +2853,12 @@ function Dashboard() {
             const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
             const remaining=(r:any)=>Math.max(0,Number(r.amount||0)-payments.filter((p:any)=>p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0));
             const invoices=invoiceHistory.filter((i:any)=>i.type==="purchase"&&Math.max(0,Number(i.total||0)-Number(i.paid||0))>0);
-            const total=records.reduce((n:number,r:any)=>n+remaining(r),0)+invoices.reduce((n:number,i:any)=>n+Math.max(0,Number(i.total||0)-Number(i.paid||0)),0);
-            const money=(v:string)=>Number(String(v||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٬,،\s]/g,""));
+            const money=(v:string)=>Number(String(v||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٬,،\\s]/g,""));
             const names=[...new Set([...records.map((r:any)=>String(r.counterparty||"").trim()),...invoices.map((i:any)=>String(i.supplier||"").trim())].filter(Boolean))];
+            const balanceFor=(name:string)=>records.filter((r:any)=>String(r.counterparty||"").trim()===name).reduce((n:number,r:any)=>n+remaining(r),0)+invoices.filter((i:any)=>String(i.supplier||"").trim()===name).reduce((n:number,i:any)=>n+Math.max(0,Number(i.total||0)-Number(i.paid||0)),0);
+            const total=names.reduce((n:number,name:string)=>n+balanceFor(name),0);
             return <section className="panel">
-              <div className="panel-head"><div><h2>دفتر بدهی فروشنده‌ها</h2><p>مانده، پرداخت‌ها و توضیحات هر شخص</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="panel-head"><div><h2>دفتر بدهی فروشنده‌ها</h2><p>برای هر فروشنده فقط یک حساب تجمیع‌شده نمایش داده می‌شود.</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
               <div className="account-cards"><div className="panel account-box"><span>جمع کل مانده بدهی‌ها</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد فروشنده‌ها</span><b>{fmt(names.length)} نفر</b></div></div>
               {role==="manager"&&<div className="settlement-card"><h3>ثبت مانده حساب</h3>
                 <label>نام فروشنده<input className="form-input" value={personAccountCounterparty} onChange={e=>setPersonAccountCounterparty(e.target.value)} placeholder="مثلاً شیروانی"/></label>
@@ -2866,71 +2867,56 @@ function Dashboard() {
                 <label>توضیحات<textarea className="form-input" value={personAccountNote} onChange={e=>setPersonAccountNote(e.target.value)} placeholder="توضیحات حساب"/></label>
                 <button className="btn btn-primary" disabled={!personAccountCounterparty.trim()||money(personAccountAmount)<=0} onClick={()=>{const row={id:"sup-"+Date.now(),person:"supplier",kind:"record",direction:"debt",counterparty:personAccountCounterparty.trim(),amount:money(personAccountAmount),date:personAccountDate,note:personAccountNote.trim(),createdAt:new Date().toISOString()};setPersonAccountEvents(v=>[row,...v]);setPersonAccountCounterparty("");setPersonAccountAmount("");setPersonAccountNote("");notify("مانده حساب فروشنده ثبت شد.");}}>ثبت مانده حساب</button>
               </div>}
-              {names.map(name=><div className="sales-day-detail" key={name}><div className="sales-day-detail-head"><b>{name}</b><b>مانده: {fmt(records.filter((r:any)=>r.counterparty===name).reduce((n:number,r:any)=>n+remaining(r),0))} تومان</b></div>
-                {records.filter((r:any)=>r.counterparty===name).map((r:any)=><div className="sales-day-detail" key={r.id}>
+              {names.map(name=><div className="sales-day-detail supplier-account-card" key={name}>
+                <div className="sales-day-detail-head"><b>حساب {name}</b><b>مانده کل: {fmt(balanceFor(name))} تومان</b></div>
+                {records.filter((r:any)=>String(r.counterparty||"").trim()===name).map((r:any)=><div className="sales-day-detail" key={r.id}>
                   <div className="sales-detail-line"><span>مانده ثبت‌شده · {jalali(r.date)}</span><b>{fmt(r.amount)} تومان</b></div>
-                  <div>مانده فعلی: <b>{fmt(remaining(r))} تومان</b></div>{r.note&&<small>توضیحات: {r.note}</small>}
+                  <div>مانده این ثبت: <b>{fmt(remaining(r))} تومان</b></div>{r.note&&<small>توضیحات: {r.note}</small>}
                   {payments.filter((p:any)=>p.targetId===r.id).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت · {jalali(p.date)} · {p.account==="card"?"کارت فروشگاه":p.account==="cash"?"نقدی":"نامشخص"}</span><b>{fmt(p.amount)} تومان</b></div>)}
                   {role==="manager"&&remaining(r)>0&&<div className="settlement-tools">
                     <label>مبلغ پرداختی<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts[r.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:e.target.value,date:v[r.id]?.date||todayISO()}}))}/></label>
                     <label>تاریخ پرداخت<PersianDateInput value={personAccountPaymentDrafts[r.id]?.date||todayISO()} onChange={date=>setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:v[r.id]?.amount||"",date}}))}/></label>
                     <label>روش پرداخت<select className="form-input" value={supplierPaymentAccount} onChange={e=>setSupplierPaymentAccount(e.target.value as AccountSource)}><option value="card">کارت فروشگاه</option><option value="cash">نقدی</option></select></label>
-                    <button className="btn btn-primary" disabled={Number(String(personAccountPaymentDrafts[r.id]?.amount||"").replace(/[^0-9۰-۹]/g,""))<=0} onClick={()=>{
-                      const d=personAccountPaymentDrafts[r.id];const amount=Number(String(d?.amount||"").replace(/[۰-۹]/g,x=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/[٬,،\s]/g,""));
-                      if(!d||amount<=0||amount>remaining(r)){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}
-                      setPersonAccountEvents(v=>[{id:"sup-pay-"+Date.now(),person:"supplier",kind:"payment",targetId:r.id,amount,date:d.date,account:supplierPaymentAccount,createdAt:new Date().toISOString()},...v]);
-                      setEntries(v=>[{id:Date.now(),title:"پرداخت بدهی فروشنده "+name,detail:"پرداخت بابت حساب فروشنده",amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت بدهی",date:d.date,account:supplierPaymentAccount},...v]);
-                      setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:"",date:d.date}}));notify("پرداخت ثبت شد و مانده حساب کاهش یافت.");
-                    }}>ثبت پرداخت</button>
+                    <button className="btn btn-primary" disabled={money(personAccountPaymentDrafts[r.id]?.amount||"")<=0} onClick={()=>{const d=personAccountPaymentDrafts[r.id];const amount=money(d?.amount||"");if(!d||amount<=0||amount>remaining(r)){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}setPersonAccountEvents(v=>[{id:"sup-pay-"+Date.now(),person:"supplier",kind:"payment",targetId:r.id,amount,date:d.date,account:supplierPaymentAccount,createdAt:new Date().toISOString()},...v]);setEntries(v=>[{id:Date.now(),title:"پرداخت بدهی فروشنده "+name,detail:"پرداخت بابت حساب فروشنده",amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت بدهی",date:d.date,account:supplierPaymentAccount},...v]);setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:"",date:d.date}}));notify("پرداخت ثبت شد و مانده حساب کاهش یافت.");}}>ثبت پرداخت</button>
                   </div>}
                 </div>)}
-              </div>)}
-              {invoices.length>0&&<div className="sales-day-detail"><div className="panel-head"><b>مانده فاکتورهای خرید ثبت‌شده</b></div>
-                {invoices.map((inv:any)=><div className="sales-day-detail" key={"inv-"+inv.id}>
-                  <div className="sales-day-detail-head"><b>{inv.supplier||"فروشنده نامشخص"} · فاکتور {inv.id}</b><span>{jalali(inv.date)}</span></div>
-                  <div>کل فاکتور: {fmt(inv.total)} تومان · پرداخت‌شده: {fmt(inv.paid)} تومان · مانده: <b>{fmt(Math.max(0,Number(inv.total)-Number(inv.paid)))} تومان</b></div>
+                {invoices.filter((inv:any)=>String(inv.supplier||"").trim()===name).map((inv:any)=><div className="sales-day-detail supplier-invoice-row" key={"inv-"+inv.id}>
+                  <div className="sales-day-detail-head"><b>فاکتور خرید {inv.id}</b><span>{jalali(inv.date)}</span></div>
+                  <div className="sales-detail-line"><span>کل فاکتور</span><b>{fmt(inv.total)} تومان</b></div>
+                  <div className="sales-detail-line"><span>پرداخت‌شده</span><b>{fmt(inv.paid)} تومان</b></div>
+                  <div className="sales-detail-line"><span>مانده فاکتور</span><b>{fmt(Math.max(0,Number(inv.total)-Number(inv.paid)))} تومان</b></div>
                   {(inv.payments||[]).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت · {jalali(p.date)} · {p.account==="card"?"کارت فروشگاه":"نقدی"}</span><b>{fmt(p.amount)} تومان</b></div>)}
                   {role==="manager"&&<div className="settlement-tools">
                     <label>مبلغ پرداختی<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts["inv-"+inv.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,["inv-"+inv.id]:{amount:e.target.value,date:v["inv-"+inv.id]?.date||todayISO()}}))}/></label>
                     <label>تاریخ پرداخت<PersianDateInput value={personAccountPaymentDrafts["inv-"+inv.id]?.date||todayISO()} onChange={date=>setPersonAccountPaymentDrafts(v=>({...v,["inv-"+inv.id]:{amount:v["inv-"+inv.id]?.amount||"",date}}))}/></label>
                     <label>روش پرداخت<select className="form-input" value={supplierPaymentAccount} onChange={e=>setSupplierPaymentAccount(e.target.value as AccountSource)}><option value="card">کارت فروشگاه</option><option value="cash">نقدی</option></select></label>
-                    <button className="btn btn-primary" onClick={()=>{
-                      const d=personAccountPaymentDrafts["inv-"+inv.id];const amount=money(d?.amount||"");const left=Math.max(0,Number(inv.total||0)-Number(inv.paid||0));
-                      if(!d||amount<=0||amount>left){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}
-                      const payment={id:Date.now(),amount,account:supplierPaymentAccount,date:d.date};
-                      setInvoiceHistory(v=>v.map((x:any)=>x.id===inv.id?{...x,paid:Number(x.paid||0)+amount,payments:[...(x.payments||[]),payment]}:x));
-                      setEntries(v=>[{id:Date.now()+1,title:"پرداخت فاکتور "+(inv.supplier||"فروشنده"),detail:"پرداخت از دفتر بدهی‌ها · فاکتور "+inv.id,amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت خرید",date:d.date,account:supplierPaymentAccount},...v]);
-                      setPersonAccountPaymentDrafts(v=>({...v,["inv-"+inv.id]:{amount:"",date:d.date}}));notify("پرداخت فاکتور ثبت شد و مانده و موجودی حساب به‌روزرسانی شد.");
-                    }}>ثبت پرداخت فاکتور</button>
+                    <button className="btn btn-primary" onClick={()=>{const d=personAccountPaymentDrafts["inv-"+inv.id];const amount=money(d?.amount||"");const left=Math.max(0,Number(inv.total||0)-Number(inv.paid||0));if(!d||amount<=0||amount>left){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}const payment={id:Date.now(),amount,account:supplierPaymentAccount,date:d.date};setInvoiceHistory(v=>v.map((x:any)=>x.id===inv.id?{...x,paid:Number(x.paid||0)+amount,payments:[...(x.payments||[]),payment]}:x));setEntries(v=>[{id:Date.now()+1,title:"پرداخت فاکتور "+name,detail:"پرداخت از دفتر بدهی‌ها · فاکتور "+inv.id,amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت خرید",date:d.date,account:supplierPaymentAccount},...v]);setPersonAccountPaymentDrafts(v=>({...v,["inv-"+inv.id]:{amount:"",date:d.date}}));notify("پرداخت فاکتور ثبت شد و مانده و موجودی حساب به‌روزرسانی شد.");}}>ثبت پرداخت فاکتور</button>
                   </div>}
                 </div>)}
-              </div>}
-              {records.length===0&&invoices.length===0&&<p className="empty-sales">هنوز مانده حسابی ثبت نشده است.</p>}
+              </div>)}
+              {names.length===0&&<p className="empty-sales">هنوز مانده حسابی ثبت نشده است.</p>}
             </section>;
           })()}
           {page === "rent" && (() => {
-            const historicalRentRows=[
-              {period:"۲۰ اردیبهشت تا ۲۰ خرداد ۱۴۰۵",date:"۱۱ خرداد ۱۴۰۵",amount:6000000},
-              {period:"۲۰ اردیبهشت تا ۲۰ خرداد ۱۴۰۵",date:"۲۵ خرداد ۱۴۰۵",amount:3000000},
-              {period:"۲۰ خرداد تا ۲۰ تیر ۱۴۰۵",date:"۱۰ تیر ۱۴۰۵",amount:9000000},
-              {period:"۲۰ تیر تا ۲۰ مرداد ۱۴۰۵",date:"۴ مرداد ۱۴۰۵",amount:9000000},
-              {period:"۲۰ مرداد تا ۲۰ شهریور ۱۴۰۵",date:"۳ شهریور ۱۴۰۵",amount:9000000},
-              {period:"۲۰ شهریور تا ۲۰ مهر ۱۴۰۵",date:"۱ مهر ۱۴۰۵",amount:9000000},
-              {period:"۲۰ مهر تا ۲۰ آبان ۱۴۰۵",date:"۲ آبان ۱۴۰۵",amount:9000000},
-              {period:"۲۰ آبان تا ۲۰ آذر ۱۴۰۵",date:"۲۸ آبان ۱۴۰۵",amount:9000000},
-              {period:"۲۰ آذر تا ۲۰ دی ۱۴۰۵",date:"۲۳ آذر ۱۴۰۵",amount:9000000}
-            ];
             const rows=entries.filter((e:any)=>e.kind==="out"&&(String(e.tag||"").includes("کرایه")||String(e.title||"").includes("کرایه")||String(e.detail||"").includes("کرایه"))).sort((a:any,b:any)=>String(a.date).localeCompare(String(b.date)));
-            const total=historicalRentRows.reduce((n:number,e:any)=>n+e.amount,0)+rows.reduce((n:number,e:any)=>n+Number(e.amount||0),0);
+            const total=rows.reduce((n:number,e:any)=>n+Number(e.amount||0),0);
             return <section className="panel">
-              <div className="panel-head"><div><h2>دفتر کرایه مغازه</h2><p>دوره اجاره، تاریخ پرداخت، مبلغ واریزی و روش پرداخت</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
-              <div className="account-cards"><div className="panel account-box"><span>جمع واریزی‌ها</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد پرداخت‌ها</span><b>{fmt(rows.length)}</b></div></div>
-              {role==="manager"&&<div className="settlement-card"><h3>ثبت پرداخت کرایه</h3><button className="btn btn-primary" onClick={()=>{setKind("out");setActivityTag("کرایه مغازه");setTitle("کرایه مغازه");setActivityDetail("");setAccountSource("card");setActivityDate(todayISO());setAmount("");setEditingId(null);setShowAdd(true);}}>ثبت واریزی جدید</button><small className="date-hint">دوره اجاره و نام گیرنده را در توضیحات بنویس.</small></div>}
-              <div className="table-wrap"><table className="data-table"><thead><tr><th>ردیف</th><th>دوره / توضیحات</th><th>تاریخ واریز</th><th>روش پرداخت</th><th>مبلغ</th></tr></thead><tbody>
-                {historicalRentRows.map((e:any,i:number)=><tr key={"historical-rent-"+i}><td>{i+1}</td><td>{e.period}</td><td>{e.date}</td><td>ثبت از جدول قبلی</td><td>{fmt(e.amount)} تومان</td></tr>)}
-                {rows.map((e:any,i:number)=><tr key={e.id}><td>{historicalRentRows.length+i+1}</td><td>{e.detail||e.title}</td><td>{jalali(e.date)}</td><td>{e.account==="card"?"کارت فروشگاه":e.account==="cash"?"نقدی":"ثبت تاریخی"}</td><td>{fmt(e.amount)} تومان</td></tr>)}
-                {historicalRentRows.length===0&&rows.length===0&&<tr><td colSpan={5}>هنوز پرداخت کرایه ثبت نشده است.</td></tr>}
-              </tbody></table></div>
+              <div className="panel-head"><div><h2>دفتر کرایه مغازه</h2><p>همه پرداخت‌ها از یک دفتر واحد و بدون ردیف تکراری</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="account-cards"><div className="panel account-box"><span>جمع کل پرداختی کرایه</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد پرداخت‌ها</span><b>{fmt(rows.length)} مورد</b></div></div>
+              {role==="manager"&&<div className="settlement-card"><h3>ثبت پرداخت کرایه</h3><button className="btn btn-primary" onClick={()=>{setKind("out");setActivityTag("کرایه مغازه");setTitle("کرایه مغازه");setActivityDetail("");setAccountSource("card");setActivityDate(todayISO());setAmount("");setEditingId(null);setShowAdd(true);}}>ثبت واریزی جدید</button><small className="date-hint">دوره اجاره، نام گیرنده و توضیحات را ثبت کن.</small></div>}
+              <div className="table-wrap" style={{overflowX:"auto",width:"100%"}}>
+                <table className="data-table rent-ledger-table" style={{width:"100%",minWidth:"680px",borderCollapse:"collapse",tableLayout:"auto"}}>
+                  <thead><tr><th style={{textAlign:"center",whiteSpace:"nowrap"}}>ردیف</th><th style={{textAlign:"right",minWidth:"220px"}}>دوره اجاره / توضیحات</th><th style={{textAlign:"center",whiteSpace:"nowrap"}}>تاریخ پرداخت</th><th style={{textAlign:"center",whiteSpace:"nowrap"}}>روش پرداخت</th><th style={{textAlign:"left",whiteSpace:"nowrap"}}>مبلغ (تومان)</th></tr></thead>
+                  <tbody>{rows.map((e:any,i:number)=><tr key={e.id}>
+                    <td style={{textAlign:"center",whiteSpace:"nowrap"}}>{fmt(i+1)}</td>
+                    <td style={{textAlign:"right",minWidth:"220px",whiteSpace:"normal"}}>{e.detail||e.title}</td>
+                    <td style={{textAlign:"center",whiteSpace:"nowrap"}}>{jalali(e.date)}</td>
+                    <td style={{textAlign:"center",whiteSpace:"nowrap"}}>{e.account==="card"?"کارت فروشگاه":e.account==="cash"?"نقدی":e.account==="transit"?"وجه در راه":"نامشخص"}</td>
+                    <td style={{textAlign:"left",whiteSpace:"nowrap",fontWeight:700}}>{fmt(e.amount)}</td>
+                  </tr>)}
+                  {rows.length===0&&<tr><td colSpan={5} style={{textAlign:"center"}}>هنوز پرداخت کرایه ثبت نشده است.</td></tr>}</tbody>
+                </table>
+              </div>
             </section>;
           })()}
           {page === "peopleAccounts" && (() => {
