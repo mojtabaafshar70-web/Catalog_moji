@@ -2810,6 +2810,42 @@ function Dashboard() {
               />
             </section>
           )}
+          {page === "debts" && (() => {
+            const records=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record");
+            const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
+            const remaining=(r:any)=>Math.max(0,Number(r.amount||0)-payments.filter((p:any)=>p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0));
+            const total=records.reduce((n:number,r:any)=>n+remaining(r),0);
+            const money=(v:string)=>Number(String(v||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٬,،\s]/g,""));
+            const names=[...new Set(records.map((r:any)=>String(r.counterparty||"").trim()).filter(Boolean))];
+            return <section className="panel">
+              <div className="panel-head"><div><h2>دفتر بدهی فروشنده‌ها</h2><p>مانده، پرداخت‌ها و توضیحات هر شخص</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="account-cards"><div className="panel account-box"><span>جمع کل مانده بدهی‌ها</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد فروشنده‌ها</span><b>{fmt(names.length)} نفر</b></div></div>
+              {role==="manager"&&<div className="settlement-card"><h3>ثبت مانده حساب</h3>
+                <label>نام فروشنده<input className="form-input" value={personAccountCounterparty} onChange={e=>setPersonAccountCounterparty(e.target.value)} placeholder="مثلاً شیروانی"/></label>
+                <label>مبلغ مانده (تومان)<input className="form-input" inputMode="numeric" value={personAccountAmount} onChange={e=>setPersonAccountAmount(e.target.value)} placeholder="مبلغ بدهی"/></label>
+                <label>تاریخ ثبت<PersianDateInput value={personAccountDate} onChange={setPersonAccountDate}/></label>
+                <label>توضیحات<textarea className="form-input" value={personAccountNote} onChange={e=>setPersonAccountNote(e.target.value)} placeholder="توضیحات حساب"/></label>
+                <button className="btn btn-primary" disabled={!personAccountCounterparty.trim()||money(personAccountAmount)<=0} onClick={()=>{const row={id:"sup-"+Date.now(),person:"supplier",kind:"record",direction:"debt",counterparty:personAccountCounterparty.trim(),amount:money(personAccountAmount),date:personAccountDate,note:personAccountNote.trim(),createdAt:new Date().toISOString()};setPersonAccountEvents(v=>[row,...v]);setPersonAccountCounterparty("");setPersonAccountAmount("");setPersonAccountNote("");notify("مانده حساب فروشنده ثبت شد.");}}>ثبت مانده حساب</button>
+              </div>}
+              {names.map(name=><div className="sales-day-detail" key={name}><div className="sales-day-detail-head"><b>{name}</b><b>مانده: {fmt(records.filter((r:any)=>r.counterparty===name).reduce((n:number,r:any)=>n+remaining(r),0))} تومان</b></div>
+                {records.filter((r:any)=>r.counterparty===name).map((r:any)=><div className="sales-detail-line" key={r.id}><span>مانده ثبت‌شده · {jalali(r.date)}{r.note?" · "+r.note:""}</span><b>{fmt(remaining(r))} تومان</b></div>)}
+              </div>)}
+              {records.length===0&&<p className="empty-sales">هنوز مانده حسابی ثبت نشده است.</p>}
+            </section>;
+          })()}
+          {page === "rent" && (() => {
+            const rows=entries.filter((e:any)=>e.kind==="out"&&(String(e.tag||"").includes("کرایه")||String(e.title||"").includes("کرایه")||String(e.detail||"").includes("کرایه"))).sort((a:any,b:any)=>String(a.date).localeCompare(String(b.date)));
+            const total=rows.reduce((n:number,e:any)=>n+Number(e.amount||0),0);
+            return <section className="panel">
+              <div className="panel-head"><div><h2>دفتر کرایه مغازه</h2><p>دوره اجاره، تاریخ پرداخت، مبلغ واریزی و روش پرداخت</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="account-cards"><div className="panel account-box"><span>جمع واریزی‌ها</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد پرداخت‌ها</span><b>{fmt(rows.length)}</b></div></div>
+              {role==="manager"&&<div className="settlement-card"><h3>ثبت پرداخت کرایه</h3><button className="btn btn-primary" onClick={()=>{setKind("out");setActivityTag("کرایه مغازه");setTitle("کرایه مغازه");setActivityDetail("");setAccountSource("card");setActivityDate(todayISO());setAmount("");setEditingId(null);setShowAdd(true);}}>ثبت واریزی جدید</button><small className="date-hint">دوره اجاره و نام گیرنده را در توضیحات بنویس.</small></div>}
+              <div className="table-wrap"><table className="data-table"><thead><tr><th>ردیف</th><th>دوره / توضیحات</th><th>تاریخ واریز</th><th>روش پرداخت</th><th>مبلغ</th></tr></thead><tbody>
+                {rows.map((e:any,i:number)=><tr key={e.id}><td>{i+1}</td><td>{e.detail||e.title}</td><td>{jalali(e.date)}</td><td>{e.account==="card"?"کارت فروشگاه":e.account==="cash"?"نقدی":"ثبت تاریخی"}</td><td>{fmt(e.amount)} تومان</td></tr>)}
+                {rows.length===0&&<tr><td colSpan={5}>هنوز پرداخت کرایه ثبت نشده است.</td></tr>}
+              </tbody></table></div>
+            </section>;
+          })()}
           {page === "peopleAccounts" && (() => {
             const personLabel = personAccountPerson === "manager" ? "مدیر" : "شریک";
             const records = personAccountEvents.filter((e:any) => e.person === personAccountPerson && e.kind === "record");
