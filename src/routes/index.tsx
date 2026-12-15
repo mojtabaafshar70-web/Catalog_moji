@@ -1443,7 +1443,7 @@ function Dashboard() {
         if(draft.amount>target.remaining){notify("مبلغ پرداخت از مانده حساب فروشنده بیشتر است.");return;}
         const paymentId="sup-pay-"+Date.now()+"-"+Math.random().toString(36).slice(2,8);
         supplierEvents.push({id:paymentId,person:"supplier",kind:"payment",targetId:target.record.id,amount:Math.round(draft.amount),date:draft.date,account:draft.account,note:draft.note||draft.detail||"",createdAt:new Date().toISOString()});
-        supplierPaymentRows.push({id:Date.now()+supplierPaymentRows.length,title:"پرداخت بدهی فروشنده "+name,detail:draft.note||draft.detail||"پرداخت بابت حساب فروشنده",amount:Math.round(draft.amount),kind:"out",tag:"پرداخت بدهی فروشنده",date:draft.date,account:draft.account||undefined,time:new Intl.DateTimeFormat("fa-IR",{hour:"2-digit",minute:"2-digit"}).format(new Date())});
+        supplierPaymentRows.push({id:Date.now()+supplierPaymentRows.length,title:"پرداخت بدهی فروشنده "+name,detail:draft.note||draft.detail||"پرداخت بابت حساب فروشنده",amount:Math.round(draft.amount),kind:"out",tag:"پرداخت بدهی",date:draft.date,account:draft.account||undefined,time:new Intl.DateTimeFormat("fa-IR",{hour:"2-digit",minute:"2-digit"}).format(new Date())});
       }
     }
     const now = Date.now();
@@ -1519,7 +1519,7 @@ function Dashboard() {
       ...c,
       {
         role: "assistant",
-        text: `${rows.length ? `${rows.length} رویداد` : ""}${balanceDrafts.length ? `${rows.length ? " و " : ""}${balanceDrafts.length} موجودی حساب` : ""} با تأیید تو ثبت شد؛ مانده حساب‌ها به‌روزرسانی شد${returnDrafts.length ? " و کالای مرجوعی به موجودی انبار برگشت" : ""}.`,
+        text: `${rows.length ? `${rows.length} رویداد` : ""}${supplierEvents.length ? `${rows.length ? " و " : ""}${supplierEvents.length} رویداد دفتر بدهی فروشنده‌ها` : ""}${balanceDrafts.length ? `${rows.length || supplierEvents.length ? " و " : ""}${balanceDrafts.length} موجودی حساب` : ""} با تأیید تو ثبت شد؛ مانده حساب‌ها به‌روزرسانی شد${returnDrafts.length ? " و کالای مرجوعی به موجودی انبار برگشت" : ""}.`,
       },
     ]);
     setAssistantDrafts([]);
@@ -2873,7 +2873,7 @@ function Dashboard() {
                       const d=personAccountPaymentDrafts[r.id];const amount=Number(String(d?.amount||"").replace(/[۰-۹]/g,x=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/[٬,،\s]/g,""));
                       if(!d||amount<=0||amount>remaining(r)){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}
                       setPersonAccountEvents(v=>[{id:"sup-pay-"+Date.now(),person:"supplier",kind:"payment",targetId:r.id,amount,date:d.date,account:supplierPaymentAccount,createdAt:new Date().toISOString()},...v]);
-                      setEntries(v=>[{id:Date.now(),title:"پرداخت بدهی فروشنده "+name,detail:"پرداخت بابت حساب فروشنده",amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت بدهی فروشنده",date:d.date,account:supplierPaymentAccount},...v]);
+                      setEntries(v=>[{id:Date.now(),title:"پرداخت بدهی فروشنده "+name,detail:"پرداخت بابت حساب فروشنده",amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت بدهی",date:d.date,account:supplierPaymentAccount},...v]);
                       setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:"",date:d.date}}));notify("پرداخت ثبت شد و مانده حساب کاهش یافت.");
                     }}>ثبت پرداخت</button>
                   </div>}
