@@ -1344,13 +1344,13 @@ function Dashboard() {
     const m = message.trim();
     setMessage("");
     setChat((c) => [...c, { role: "user", text: m }]);
-    if (/گزارش\\s*(کل\\s*)?بدهی(?:‌ها|ها)?|گزارش\\s*بدهی\\s*فروشنده/.test(m)) {
+    if (/گزارش\s*(کل\s*)?بدهی(?:‌ها|ها)?|گزارش\s*بدهی\s*فروشنده/.test(m)) {
       const records=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record");
       const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
       const names=[...new Set(records.map((e:any)=>String(e.counterparty||"").trim()).filter(Boolean))] as string[];
       const balances=names.map(name=>({name,balance:records.filter((r:any)=>String(r.counterparty||"").trim()===name).reduce((sum:number,r:any)=>sum+Math.max(0,Number(r.amount||0)-payments.filter((p:any)=>p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0)),0)}));
       const total=balances.reduce((n,x)=>n+x.balance,0);
-      const report=balances.length ? "📋 گزارش کل بدهی فروشنده‌ها\\n\\n"+balances.map(x=>"• "+x.name+": "+fmt(x.balance)+" تومان").join("\\n")+"\\n\\nجمع کل بدهی: "+fmt(total)+" تومان" : "هنوز بدهی فروشنده‌ای در دفتر ثبت نشده است.";
+      const report=balances.length ? "📋 گزارش کل بدهی فروشنده‌ها\n\n"+balances.map(x=>"• "+x.name+": "+fmt(x.balance)+" تومان").join("\n")+"\n\nجمع کل بدهی: "+fmt(total)+" تومان" : "هنوز بدهی فروشنده‌ای در دفتر ثبت نشده است.";
       setChat(c=>[...c,{role:"assistant",text:report}]);speakTina(report);return;
     }
     let drafts: AssistantDraft[] = [];
@@ -1383,6 +1383,10 @@ function Dashboard() {
   }
   async function confirmAssistantEntries() {
     if (!assistantDrafts.length) return;
+    const supplierDrafts=assistantDrafts.filter(d=>!!d.supplierAction);
+    const normalDrafts=assistantDrafts.filter(d=>!d.supplierAction);
+    if(supplierDrafts.some(d=>!d.supplierName?.trim()||!d.amount||!d.date)){notify("نام فروشنده، مبلغ و تاریخ را کامل کن.");return;}
+    if(supplierDrafts.some(d=>d.supplierAction==="payment"&&d.account!=="card"&&d.account!=="cash")){notify("برای پرداخت بدهی فروشنده، کارت فروشگاه یا نقدی را مشخص کن.");return;}
     if (
       assistantDrafts.some(
         (draft) =>
@@ -1423,20 +1427,35 @@ function Dashboard() {
       notify(`موجودی «${insufficient.name}» کافی نیست؛ موجودی فعلی ${fmt(insufficient.stock)} عدد است.`);
       return;
     }
+    const supplierEvents:any[]=[];
+    const supplierPaymentRows:Entry[]=[];
+    for(const draft of supplierDrafts){
+      const name=String(draft.supplierName||"").trim();
+      if(draft.supplierAction==="record"){
+        supplierEvents.push({id:"sup-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:"supplier",kind:"record",direction:"debt",counterparty:name,amount:Math.round(draft.amount),date:draft.date,note:draft.note||draft.detail||"",createdAt:new Date().toISOString()});
+      }else{
+        const open=personAccountEvents.filter((r:any)=>r.person==="supplier"&&r.kind==="record"&&String(r.counterparty||"").trim().toLowerCase()===name.toLowerCase()).map((r:any)=>{
+          const paid=personAccountEvents.filter((p:any)=>p.person==="supplier"&&p.kind==="payment"&&p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0);
+          return {record:r,remaining:Math.max(0,Number(r.amount||0)-paid)};
+        }).filter((x:any)=>x.remaining>0);
+        const target=draft.supplierTargetId?open.find((x:any)=>String(x.record.id)===String(draft.supplierTargetId)):open.length===1?open[0]:null;
+        if(!target){notify(open.length>1?"برای این فروشنده چند مانده باز وجود دارد؛ مشخص کن پرداخت مربوط به کدام فاکتور است.":"برای این فروشنده مانده باز پیدا نشد؛ ابتدا مانده حسابش را ثبت کن.");return;}
+        if(draft.amount>target.remaining){notify("مبلغ پرداخت از مانده حساب فروشنده بیشتر است.");return;}
+        const paymentId="sup-pay-"+Date.now()+"-"+Math.random().toString(36).slice(2,8);
+        supplierEvents.push({id:paymentId,person:"supplier",kind:"payment",targetId:target.record.id,amount:Math.round(draft.amount),date:draft.date,account:draft.account,note:draft.note||draft.detail||"",createdAt:new Date().toISOString()});
+        supplierPaymentRows.push({id:Date.now()+supplierPaymentRows.length,title:"پرداخت بدهی فروشنده "+name,detail:draft.note||draft.detail||"پرداخت بابت حساب فروشنده",amount:Math.round(draft.amount),kind:"out",tag:"پرداخت بدهی فروشنده",date:draft.date,account:draft.account||undefined,time:new Intl.DateTimeFormat("fa-IR",{hour:"2-digit",minute:"2-digit"}).format(new Date())});
+      }
+    }
     const now = Date.now();
-    const balanceDrafts = assistantDrafts.filter((draft) => draft.balanceAccount && draft.balanceSet !== null && draft.balanceSet !== undefined);
-    const rows: Entry[] = assistantDrafts
+    const balanceDrafts = normalDrafts.filter((draft) => draft.balanceAccount && draft.balanceSet !== null && draft.balanceSet !== undefined);
+    const rows: Entry[] = [...supplierPaymentRows,...normalDrafts
       .filter((draft) => !(draft.balanceAccount && draft.balanceSet !== null && draft.balanceSet !== undefined))
-      .map(
-        ({ balanceTarget, balanceDelta, balanceAccount, balanceSet, ...draft }, index) => ({
-          ...draft,
-          account: draft.account ?? undefined,
-          id: now + index,
-          time: new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(
-            new Date(),
-          ),
-        }),
-      );
+      .map((draft,index) => ({
+        ...((({ balanceTarget, balanceDelta, balanceAccount, balanceSet, ...rest }) => rest)(draft)),
+        account: draft.account ?? undefined,
+        id: now + index,
+        time: new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(new Date()),
+      }))];
     const cloudRows = rows.filter((row) => row.account === "cash" || row.account === "card");
     if (cloudRows.length) {
       try {
@@ -1475,6 +1494,7 @@ function Dashboard() {
       }));
     }
     setEntries((v) => [...rows, ...v]);
+    if(supplierEvents.length) setPersonAccountEvents(v=>[...supplierEvents,...v]);
     setPersonBalances((current) =>
       assistantDrafts.reduce(
         (next, draft) => {
