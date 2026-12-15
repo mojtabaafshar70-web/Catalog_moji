@@ -1134,13 +1134,18 @@ function Dashboard() {
     const source = (entry.account as string) === "cashbox" ? "card" : entry.account;
     accountBalances[source] += entry.kind === "in" ? entry.amount : -entry.amount;
   });
+  const supplierManualDebt = personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record").reduce((sum:number,r:any)=>{
+    const paid=personAccountEvents.filter((p:any)=>p.person==="supplier"&&p.kind==="payment"&&p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0);
+    return sum+Math.max(0,Number(r.amount||0)-paid);
+  },0);
   const supplierDebt = Math.max(
     0,
     invoiceHistory
       .filter((x) => x.type === "purchase")
       .reduce((sum, x) => sum + Math.max(0, x.total - x.paid), 0) +
       entries.filter((x) => x.tag === "خرید نسیه").reduce((sum, x) => sum + x.amount, 0) -
-      entries.filter((x) => x.tag === "پرداخت بدهی").reduce((sum, x) => sum + x.amount, 0),
+      entries.filter((x) => x.tag === "پرداخت بدهی").reduce((sum, x) => sum + x.amount, 0) +
+      supplierManualDebt,
   );
   const creditSales = Math.max(
     0,
@@ -2886,15 +2891,27 @@ function Dashboard() {
             </section>;
           })()}
           {page === "rent" && (() => {
+            const historicalRentRows=[
+              {period:"۲۰ اردیبهشت تا ۲۰ خرداد ۱۴۰۵",date:"۱۱ خرداد ۱۴۰۵",amount:6000000},
+              {period:"۲۰ اردیبهشت تا ۲۰ خرداد ۱۴۰۵",date:"۲۵ خرداد ۱۴۰۵",amount:3000000},
+              {period:"۲۰ خرداد تا ۲۰ تیر ۱۴۰۵",date:"۱۰ تیر ۱۴۰۵",amount:9000000},
+              {period:"۲۰ تیر تا ۲۰ مرداد ۱۴۰۵",date:"۴ مرداد ۱۴۰۵",amount:9000000},
+              {period:"۲۰ مرداد تا ۲۰ شهریور ۱۴۰۵",date:"۳ شهریور ۱۴۰۵",amount:9000000},
+              {period:"۲۰ شهریور تا ۲۰ مهر ۱۴۰۵",date:"۱ مهر ۱۴۰۵",amount:9000000},
+              {period:"۲۰ مهر تا ۲۰ آبان ۱۴۰۵",date:"۲ آبان ۱۴۰۵",amount:9000000},
+              {period:"۲۰ آبان تا ۲۰ آذر ۱۴۰۵",date:"۲۸ آبان ۱۴۰۵",amount:9000000},
+              {period:"۲۰ آذر تا ۲۰ دی ۱۴۰۵",date:"۲۳ آذر ۱۴۰۵",amount:9000000}
+            ];
             const rows=entries.filter((e:any)=>e.kind==="out"&&(String(e.tag||"").includes("کرایه")||String(e.title||"").includes("کرایه")||String(e.detail||"").includes("کرایه"))).sort((a:any,b:any)=>String(a.date).localeCompare(String(b.date)));
-            const total=rows.reduce((n:number,e:any)=>n+Number(e.amount||0),0);
+            const total=historicalRentRows.reduce((n:number,e:any)=>n+e.amount,0)+rows.reduce((n:number,e:any)=>n+Number(e.amount||0),0);
             return <section className="panel">
               <div className="panel-head"><div><h2>دفتر کرایه مغازه</h2><p>دوره اجاره، تاریخ پرداخت، مبلغ واریزی و روش پرداخت</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
               <div className="account-cards"><div className="panel account-box"><span>جمع واریزی‌ها</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد پرداخت‌ها</span><b>{fmt(rows.length)}</b></div></div>
               {role==="manager"&&<div className="settlement-card"><h3>ثبت پرداخت کرایه</h3><button className="btn btn-primary" onClick={()=>{setKind("out");setActivityTag("کرایه مغازه");setTitle("کرایه مغازه");setActivityDetail("");setAccountSource("card");setActivityDate(todayISO());setAmount("");setEditingId(null);setShowAdd(true);}}>ثبت واریزی جدید</button><small className="date-hint">دوره اجاره و نام گیرنده را در توضیحات بنویس.</small></div>}
               <div className="table-wrap"><table className="data-table"><thead><tr><th>ردیف</th><th>دوره / توضیحات</th><th>تاریخ واریز</th><th>روش پرداخت</th><th>مبلغ</th></tr></thead><tbody>
-                {rows.map((e:any,i:number)=><tr key={e.id}><td>{i+1}</td><td>{e.detail||e.title}</td><td>{jalali(e.date)}</td><td>{e.account==="card"?"کارت فروشگاه":e.account==="cash"?"نقدی":"ثبت تاریخی"}</td><td>{fmt(e.amount)} تومان</td></tr>)}
-                {rows.length===0&&<tr><td colSpan={5}>هنوز پرداخت کرایه ثبت نشده است.</td></tr>}
+                {historicalRentRows.map((e:any,i:number)=><tr key={"historical-rent-"+i}><td>{i+1}</td><td>{e.period}</td><td>{e.date}</td><td>ثبت از جدول قبلی</td><td>{fmt(e.amount)} تومان</td></tr>)}
+                {rows.map((e:any,i:number)=><tr key={e.id}><td>{historicalRentRows.length+i+1}</td><td>{e.detail||e.title}</td><td>{jalali(e.date)}</td><td>{e.account==="card"?"کارت فروشگاه":e.account==="cash"?"نقدی":"ثبت تاریخی"}</td><td>{fmt(e.amount)} تومان</td></tr>)}
+                {historicalRentRows.length===0&&rows.length===0&&<tr><td colSpan={5}>هنوز پرداخت کرایه ثبت نشده است.</td></tr>}
               </tbody></table></div>
             </section>;
           })()}
