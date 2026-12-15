@@ -86,6 +86,10 @@ type AssistantDraft = {
   balanceSet?: number | null;
   productName?: string;
   quantity?: number;
+  supplierAction?: "record" | "payment";
+  supplierName?: string;
+  supplierTargetId?: string;
+  note?: string;
 };
 const emptyBalances: AccountBalances = { cash: 0, card: 0, transit: 0 };
 type InvoicePayment = { id: number; amount: number; account: AccountSource; date: string };
@@ -1340,6 +1344,15 @@ function Dashboard() {
     const m = message.trim();
     setMessage("");
     setChat((c) => [...c, { role: "user", text: m }]);
+    if (/گزارش\\s*(کل\\s*)?بدهی(?:‌ها|ها)?|گزارش\\s*بدهی\\s*فروشنده/.test(m)) {
+      const records=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record");
+      const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
+      const names=[...new Set(records.map((e:any)=>String(e.counterparty||"").trim()).filter(Boolean))] as string[];
+      const balances=names.map(name=>({name,balance:records.filter((r:any)=>String(r.counterparty||"").trim()===name).reduce((sum:number,r:any)=>sum+Math.max(0,Number(r.amount||0)-payments.filter((p:any)=>p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0)),0)}));
+      const total=balances.reduce((n,x)=>n+x.balance,0);
+      const report=balances.length ? "📋 گزارش کل بدهی فروشنده‌ها\\n\\n"+balances.map(x=>"• "+x.name+": "+fmt(x.balance)+" تومان").join("\\n")+"\\n\\nجمع کل بدهی: "+fmt(total)+" تومان" : "هنوز بدهی فروشنده‌ای در دفتر ثبت نشده است.";
+      setChat(c=>[...c,{role:"assistant",text:report}]);speakTina(report);return;
+    }
     let drafts: AssistantDraft[] = [];
     const needsFinancialParsing = /(فروش|خرید|هزینه|پرداخت|دریافت|بدهی|طلب|مرجوع|موجودی|تسویه|فاکتور|نقدی|کارت.?خوان|کارت فروشگاه|پول داد|برداشت)/.test(m);
     if (needsFinancialParsing) {
