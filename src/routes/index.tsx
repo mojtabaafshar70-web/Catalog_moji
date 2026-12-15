@@ -2855,9 +2855,10 @@ function Dashboard() {
             const records=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record");
             const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
             const remaining=(r:any)=>Math.max(0,Number(r.amount||0)-payments.filter((p:any)=>p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0));
-            const total=records.reduce((n:number,r:any)=>n+remaining(r),0);
+            const invoices=invoiceHistory.filter((i:any)=>i.type==="purchase"&&Math.max(0,Number(i.total||0)-Number(i.paid||0))>0);
+            const total=records.reduce((n:number,r:any)=>n+remaining(r),0)+invoices.reduce((n:number,i:any)=>n+Math.max(0,Number(i.total||0)-Number(i.paid||0)),0);
             const money=(v:string)=>Number(String(v||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٬,،\s]/g,""));
-            const names=[...new Set(records.map((r:any)=>String(r.counterparty||"").trim()).filter(Boolean))];
+            const names=[...new Set([...records.map((r:any)=>String(r.counterparty||"").trim()),...invoices.map((i:any)=>String(i.supplier||"").trim())].filter(Boolean))];
             return <section className="panel">
               <div className="panel-head"><div><h2>دفتر بدهی فروشنده‌ها</h2><p>مانده، پرداخت‌ها و توضیحات هر شخص</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
               <div className="account-cards"><div className="panel account-box"><span>جمع کل مانده بدهی‌ها</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد فروشنده‌ها</span><b>{fmt(names.length)} نفر</b></div></div>
@@ -2887,7 +2888,27 @@ function Dashboard() {
                   </div>}
                 </div>)}
               </div>)}
-              {records.length===0&&<p className="empty-sales">هنوز مانده حسابی ثبت نشده است.</p>}
+              {invoices.length>0&&<div className="sales-day-detail"><div className="panel-head"><b>مانده فاکتورهای خرید ثبت‌شده</b></div>
+                {invoices.map((inv:any)=><div className="sales-day-detail" key={"inv-"+inv.id}>
+                  <div className="sales-day-detail-head"><b>{inv.supplier||"فروشنده نامشخص"} · فاکتور {inv.id}</b><span>{jalali(inv.date)}</span></div>
+                  <div>کل فاکتور: {fmt(inv.total)} تومان · پرداخت‌شده: {fmt(inv.paid)} تومان · مانده: <b>{fmt(Math.max(0,Number(inv.total)-Number(inv.paid)))} تومان</b></div>
+                  {(inv.payments||[]).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت · {jalali(p.date)} · {p.account==="card"?"کارت فروشگاه":"نقدی"}</span><b>{fmt(p.amount)} تومان</b></div>)}
+                  {role==="manager"&&<div className="settlement-tools">
+                    <label>مبلغ پرداختی<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts["inv-"+inv.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,["inv-"+inv.id]:{amount:e.target.value,date:v["inv-"+inv.id]?.date||todayISO()}}))}/></label>
+                    <label>تاریخ پرداخت<PersianDateInput value={personAccountPaymentDrafts["inv-"+inv.id]?.date||todayISO()} onChange={date=>setPersonAccountPaymentDrafts(v=>({...v,["inv-"+inv.id]:{amount:v["inv-"+inv.id]?.amount||"",date}}))}/></label>
+                    <label>روش پرداخت<select className="form-input" value={supplierPaymentAccount} onChange={e=>setSupplierPaymentAccount(e.target.value as AccountSource)}><option value="card">کارت فروشگاه</option><option value="cash">نقدی</option></select></label>
+                    <button className="btn btn-primary" onClick={()=>{
+                      const d=personAccountPaymentDrafts["inv-"+inv.id];const amount=money(d?.amount||"");const left=Math.max(0,Number(inv.total||0)-Number(inv.paid||0));
+                      if(!d||amount<=0||amount>left){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}
+                      const payment={id:Date.now(),amount,account:supplierPaymentAccount,date:d.date};
+                      setInvoiceHistory(v=>v.map((x:any)=>x.id===inv.id?{...x,paid:Number(x.paid||0)+amount,payments:[...(x.payments||[]),payment]}:x));
+                      setEntries(v=>[{id:Date.now()+1,title:"پرداخت فاکتور "+(inv.supplier||"فروشنده"),detail:"پرداخت از دفتر بدهی‌ها · فاکتور "+inv.id,amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت خرید",date:d.date,account:supplierPaymentAccount},...v]);
+                      setPersonAccountPaymentDrafts(v=>({...v,["inv-"+inv.id]:{amount:"",date:d.date}}));notify("پرداخت فاکتور ثبت شد و مانده و موجودی حساب به‌روزرسانی شد.");
+                    }}>ثبت پرداخت فاکتور</button>
+                  </div>}
+                </div>)}
+              </div>}
+              {records.length===0&&invoices.length===0&&<p className="empty-sales">هنوز مانده حسابی ثبت نشده است.</p>}
             </section>;
           })()}
           {page === "rent" && (() => {
