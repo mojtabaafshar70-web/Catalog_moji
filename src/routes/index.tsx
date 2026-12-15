@@ -1134,10 +1134,7 @@ function Dashboard() {
     const source = (entry.account as string) === "cashbox" ? "card" : entry.account;
     accountBalances[source] += entry.kind === "in" ? entry.amount : -entry.amount;
   });
-  const supplierManualDebt = personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record").reduce((sum:number,r:any)=>{
-    const paid=personAccountEvents.filter((p:any)=>p.person==="supplier"&&p.kind==="payment"&&p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0);
-    return sum+Math.max(0,Number(r.amount||0)-paid);
-  },0);
+  const supplierManualDebt = personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record").reduce((sum:number,r:any)=>sum+Number(r.amount||0),0);
   const supplierDebt = Math.max(
     0,
     invoiceHistory
