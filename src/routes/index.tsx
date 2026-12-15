@@ -1355,6 +1355,7 @@ function Dashboard() {
     }
     let drafts: AssistantDraft[] = [];
     const needsFinancialParsing = /(فروش|خرید|هزینه|پرداخت|دریافت|بدهی|طلب|مرجوع|موجودی|تسویه|فاکتور|نقدی|کارت.?خوان|کارت فروشگاه|پول داد|برداشت)/.test(m);
+    const supplierPaymentIntent=/از\s+حساب\s+.{1,80}پرداخت/.test(m);
     if (needsFinancialParsing) {
       try {
         const result = await understandFinancialMessage({ data: { message: m, today: todayISO() } });
@@ -1362,11 +1363,13 @@ function Dashboard() {
       } catch {
         /* Fall back to the local parser for basic financial entries. */
       }
-      if (!drafts.length) drafts = parseFinancialMessage(m);
+      if (!drafts.length && !supplierPaymentIntent) drafts = parseFinancialMessage(m);
     }
     setAssistantDrafts(drafts);
     let assistantText = "";
-    if (drafts.length) {
+    if (supplierPaymentIntent && !drafts.some(d=>d.supplierAction==="payment")) {
+      assistantText = "برای ثبت پرداخت از حساب فروشنده، نام دقیق فروشنده، مبلغ، تاریخ شمسی و اینکه از کارت فروشگاه بوده یا نقدی را مشخص کن. هنوز چیزی ثبت نشده است.";
+    } else if (drafts.length) {
       assistantText = "این رویدادها را تشخیص دادم. قبل از تأیید، مبلغ، تاریخ و حساب هرکدام را بررسی کن؛ هنوز چیزی ثبت نشده است.";
     } else {
       try {
