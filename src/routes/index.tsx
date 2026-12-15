@@ -2840,6 +2840,7 @@ function Dashboard() {
                       const d=personAccountPaymentDrafts[r.id];const amount=Number(String(d?.amount||"").replace(/[۰-۹]/g,x=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/[٬,،\s]/g,""));
                       if(!d||amount<=0||amount>remaining(r)){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}
                       setPersonAccountEvents(v=>[{id:"sup-pay-"+Date.now(),person:"supplier",kind:"payment",targetId:r.id,amount,date:d.date,account:supplierPaymentAccount,createdAt:new Date().toISOString()},...v]);
+                      setEntries(v=>[{id:Date.now(),title:"پرداخت بدهی فروشنده "+name,detail:"پرداخت بابت حساب فروشنده",amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت بدهی فروشنده",date:d.date,account:supplierPaymentAccount},...v]);
                       setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:"",date:d.date}}));notify("پرداخت ثبت شد و مانده حساب کاهش یافت.");
                     }}>ثبت پرداخت</button>
                   </div>}
