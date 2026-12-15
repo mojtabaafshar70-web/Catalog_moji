@@ -2828,7 +2828,22 @@ function Dashboard() {
                 <button className="btn btn-primary" disabled={!personAccountCounterparty.trim()||money(personAccountAmount)<=0} onClick={()=>{const row={id:"sup-"+Date.now(),person:"supplier",kind:"record",direction:"debt",counterparty:personAccountCounterparty.trim(),amount:money(personAccountAmount),date:personAccountDate,note:personAccountNote.trim(),createdAt:new Date().toISOString()};setPersonAccountEvents(v=>[row,...v]);setPersonAccountCounterparty("");setPersonAccountAmount("");setPersonAccountNote("");notify("مانده حساب فروشنده ثبت شد.");}}>ثبت مانده حساب</button>
               </div>}
               {names.map(name=><div className="sales-day-detail" key={name}><div className="sales-day-detail-head"><b>{name}</b><b>مانده: {fmt(records.filter((r:any)=>r.counterparty===name).reduce((n:number,r:any)=>n+remaining(r),0))} تومان</b></div>
-                {records.filter((r:any)=>r.counterparty===name).map((r:any)=><div className="sales-detail-line" key={r.id}><span>مانده ثبت‌شده · {jalali(r.date)}{r.note?" · "+r.note:""}</span><b>{fmt(remaining(r))} تومان</b></div>)}
+                {records.filter((r:any)=>r.counterparty===name).map((r:any)=><div className="sales-day-detail" key={r.id}>
+                  <div className="sales-detail-line"><span>مانده ثبت‌شده · {jalali(r.date)}</span><b>{fmt(r.amount)} تومان</b></div>
+                  <div>مانده فعلی: <b>{fmt(remaining(r))} تومان</b></div>{r.note&&<small>توضیحات: {r.note}</small>}
+                  {payments.filter((p:any)=>p.targetId===r.id).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت · {jalali(p.date)} · {p.account==="card"?"کارت فروشگاه":p.account==="cash"?"نقدی":"نامشخص"}</span><b>{fmt(p.amount)} تومان</b></div>)}
+                  {role==="manager"&&remaining(r)>0&&<div className="settlement-tools">
+                    <label>مبلغ پرداختی<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts[r.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:e.target.value,date:v[r.id]?.date||todayISO()}}))}/></label>
+                    <label>تاریخ پرداخت<PersianDateInput value={personAccountPaymentDrafts[r.id]?.date||todayISO()} onChange={date=>setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:v[r.id]?.amount||"",date}}))}/></label>
+                    <label>روش پرداخت<select className="form-input" value={supplierPaymentAccount} onChange={e=>setSupplierPaymentAccount(e.target.value as AccountSource)}><option value="card">کارت فروشگاه</option><option value="cash">نقدی</option></select></label>
+                    <button className="btn btn-primary" disabled={Number(String(personAccountPaymentDrafts[r.id]?.amount||"").replace(/[^0-9۰-۹]/g,""))<=0} onClick={()=>{
+                      const d=personAccountPaymentDrafts[r.id];const amount=Number(String(d?.amount||"").replace(/[۰-۹]/g,x=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(x))).replace(/[٬,،\s]/g,""));
+                      if(!d||amount<=0||amount>remaining(r)){notify("مبلغ پرداخت معتبر نیست یا از مانده بیشتر است.");return;}
+                      setPersonAccountEvents(v=>[{id:"sup-pay-"+Date.now(),person:"supplier",kind:"payment",targetId:r.id,amount,date:d.date,account:supplierPaymentAccount,createdAt:new Date().toISOString()},...v]);
+                      setPersonAccountPaymentDrafts(v=>({...v,[r.id]:{amount:"",date:d.date}}));notify("پرداخت ثبت شد و مانده حساب کاهش یافت.");
+                    }}>ثبت پرداخت</button>
+                  </div>}
+                </div>)}
               </div>)}
               {records.length===0&&<p className="empty-sales">هنوز مانده حسابی ثبت نشده است.</p>}
             </section>;
