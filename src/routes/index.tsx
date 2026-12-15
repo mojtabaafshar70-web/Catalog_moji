@@ -2371,6 +2371,8 @@ function Dashboard() {
                     onClick={() => setPage("expenses")}
                     tone="rose"
                   />
+                  <Quick icon={<Wallet />} title="بدهی‌ها" desc="مانده و پرداخت هر فروشنده" onClick={() => setPage("debts")} tone="gold" />
+                  <Quick icon={<CalendarCheck />} title="کرایه مغازه" desc="جدول دوره‌ها و واریزی‌ها" onClick={() => setPage("rent")} tone="blue" />
                   <Quick
                     icon={<ArrowDownLeft />}
                     title="مرجوعی کالا"
