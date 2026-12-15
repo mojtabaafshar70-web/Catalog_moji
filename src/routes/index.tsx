@@ -60,6 +60,8 @@ type Page =
   | "expenses"
   | "accounts"
   | "peopleAccounts"
+  | "debts"
+  | "rent"
   | "inventory"
   | "webOrders"
   | "missingOrders"
@@ -1277,6 +1279,8 @@ function Dashboard() {
     expenses: "هزینه‌ها و پرداخت‌ها",
     accounts: "حساب‌ها و اشخاص",
     peopleAccounts: "طلب و بدهی مدیر و شریک",
+    debts: "بدهی فروشنده‌ها",
+    rent: "کرایه مغازه",
     inventory: "انبار و موجودی کالا",
     webOrders: "سفارش‌های فروشگاه اینترنتی",
     missingOrders: "سفارشات ناموجود",
