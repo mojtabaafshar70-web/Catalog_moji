@@ -30,7 +30,7 @@ async function hasActiveSession(accessToken: string): Promise<boolean> {
 
 const inputSchema = z.object({
   message: z.string().min(1).max(5000),
-  today: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   accessToken: z.string().min(20).max(4096),
 });
 
@@ -123,7 +123,7 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
 
 const chatInputSchema = z.object({
   message: z.string().min(1).max(5000),
-  today: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   accessToken: z.string().min(20).max(4096),
 });
 
