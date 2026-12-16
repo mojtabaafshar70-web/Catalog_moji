@@ -1346,6 +1346,25 @@ function Dashboard() {
     const m = message.trim();
     setMessage("");
     setChat((c) => [...c, { role: "user", text: m }]);
+    if (/گزارش\s*(?:خرید(?:ها)?|خریدهای)\s*(?:این\s*)?(?:ماه|ماه\s*جاری)|گزارش\s*خرید\s*این\s*ماه/.test(m)) {
+      const now = new Date();
+      const jp = jalaliParts(now);
+      const monthStart = jalaliToISO(`${jp.year}/${jp.month}/1`);
+      const nextMonth = jp.month === 12 ? `${jp.year + 1}/1/1` : `${jp.year}/${jp.month + 1}/1`;
+      const nextStart = jalaliToISO(nextMonth);
+      const monthEndDate = new Date(`${nextStart}T12:00:00`);
+      monthEndDate.setDate(monthEndDate.getDate() - 1);
+      const monthEnd = localISO(monthEndDate);
+      const rows = invoices.filter((invoice) => invoice.type === "purchase" && invoice.date >= monthStart && invoice.date <= monthEnd).sort((a, b) => a.date.localeCompare(b.date));
+      const total = rows.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0);
+      const paid = rows.reduce((sum, invoice) => sum + Number(invoice.paid || 0), 0);
+      const remaining = rows.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.total || 0) - Number(invoice.paid || 0)), 0);
+      const fmtDate = (value: string) => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${value}T12:00:00`));
+      const report = rows.length ? "📋 گزارش خریدهای ماه جاری\n\n" + rows.map((invoice, index) => `${index + 1}. ${invoice.supplier || "فروشنده نامشخص"}\nتاریخ: ${fmtDate(invoice.date)}\nمبلغ فاکتور: ${fmt(invoice.total)} تومان\nپرداخت‌شده: ${fmt(invoice.paid)} تومان\nمانده: ${fmt(Math.max(0, invoice.total - invoice.paid))} تومان`).join("\n\n") + `\n\nجمع خریدها: ${fmt(total)} تومان\nجمع پرداختی: ${fmt(paid)} تومان\nمانده بدهی: ${fmt(remaining)} تومان` : "در ماه جاری فاکتور خریدی در دفتر ثبت نشده است."; 
+      setChat(c => [...c, { role: "assistant", text: report }]);
+      speakTina(report);
+      return;
+    }
     if (/گزارش\s*(کل\s*)?بدهی(?:‌ها|ها)?|گزارش\s*بدهی\s*فروشنده/.test(m)) {
       const records=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record");
       const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
