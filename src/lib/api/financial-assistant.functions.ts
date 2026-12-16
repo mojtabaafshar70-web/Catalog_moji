@@ -3,9 +3,35 @@ import { z } from "zod";
 import process from "node:process";
 import { bindings } from "../bindings.server";
 
+const SUPABASE_URL = "https://wvraepsxjuizpajkkeay.supabase.co";
+const SUPABASE_PUBLIC_KEY = "sb_publishable_uRpFRMsg5aIwLqMWIFDlbg_i0WsQhww";
+
+async function hasActiveSession(accessToken: string): Promise<boolean> {
+  if (!accessToken || accessToken.length < 20) return false;
+  try {
+    const headers = { apikey: SUPABASE_PUBLIC_KEY, Authorization: `Bearer ${accessToken}` };
+    const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers, signal: AbortSignal.timeout(8000),
+    });
+    if (!userResponse.ok) return false;
+    const user = await userResponse.json() as { id?: string };
+    if (!user.id) return false;
+    const profileResponse = await fetch(
+      `${SUPABASE_URL}/rest/v1/profiles?select=is_active&user_id=eq.${encodeURIComponent(user.id)}&limit=1`,
+      { headers, signal: AbortSignal.timeout(8000) },
+    );
+    if (!profileResponse.ok) return false;
+    const profiles = await profileResponse.json() as { is_active?: boolean }[];
+    return profiles[0]?.is_active === true;
+  } catch {
+    return false;
+  }
+}
+
 const inputSchema = z.object({
   message: z.string().min(1).max(5000),
-  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  today: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  accessToken: z.string().min(20).max(4096),
 });
 
 const eventSchema = z.object({
@@ -48,6 +74,7 @@ const resultSchema = z.object({ events: z.array(eventSchema).max(20) });
 export const understandFinancialMessage = createServerFn({ method: "POST" })
   .validator(inputSchema)
   .handler(async ({ data }) => {
+    if (!(await hasActiveSession(data.accessToken))) return { ok: false as const, configured: true as const, events: [] };
     const apiKey = bindings().GEMINI_API_KEY || process.env.GEMINI_API_KEY;
     if (!apiKey) return { ok: false as const, configured: false as const, events: [] };
 
@@ -96,7 +123,8 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
 
 const chatInputSchema = z.object({
   message: z.string().min(1).max(5000),
-  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  today: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  accessToken: z.string().min(20).max(4096),
 });
 
 export const chatWithTina = createServerFn({ method: "POST" })
