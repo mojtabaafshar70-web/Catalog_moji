@@ -1360,7 +1360,7 @@ function Dashboard() {
     const supplierPaymentIntent=/از\s+حساب\s+.{1,80}پرداخت/.test(m);
     if (needsFinancialParsing) {
       try {
-        const result = await understandFinancialMessage({ data: { message: m, today: todayISO() } });
+        const result = await understandFinancialMessage({ data: { message: m, today: todayISO(), accessToken: authSessionRef.current?.access_token || "" } });
         if (result.ok) drafts = result.events;
       } catch {
         /* Fall back to the local parser for basic financial entries. */
@@ -1375,7 +1375,7 @@ function Dashboard() {
       assistantText = "این رویدادها را تشخیص دادم. قبل از تأیید، مبلغ، تاریخ و حساب هرکدام را بررسی کن؛ هنوز چیزی ثبت نشده است.";
     } else {
       try {
-        const reply = await chatWithTina({ data: { message: m, today: todayISO() } });
+        const reply = await chatWithTina({ data: { message: m, today: todayISO(), accessToken: authSessionRef.current?.access_token || "" } });
         assistantText = reply.ok
           ? reply.text
           : "الان نتونستم پاسخ هوشمند بگیرم. لطفاً کمی بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده.";
