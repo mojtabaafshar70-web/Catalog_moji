@@ -130,6 +130,7 @@ const chatInputSchema = z.object({
 export const chatWithTina = createServerFn({ method: "POST" })
   .validator(chatInputSchema)
   .handler(async ({ data }) => {
+    if (!(await hasActiveSession(data.accessToken))) return { ok: false as const, text: "" };
     const apiKey = bindings().GEMINI_API_KEY || process.env.GEMINI_API_KEY;
     if (!apiKey) return { ok: false as const, text: "" };
 
