@@ -1355,7 +1355,7 @@ function Dashboard() {
       const monthEndDate = new Date(`${nextStart}T12:00:00`);
       monthEndDate.setDate(monthEndDate.getDate() - 1);
       const monthEnd = localISO(monthEndDate);
-      const rows = invoices.filter((invoice) => invoice.type === "purchase" && invoice.date >= monthStart && invoice.date <= monthEnd).sort((a, b) => a.date.localeCompare(b.date));
+      const rows = invoiceHistory.filter((invoice) => invoice.type === "purchase" && invoice.date >= monthStart && invoice.date <= monthEnd).sort((a, b) => a.date.localeCompare(b.date));
       const total = rows.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0);
       const paid = rows.reduce((sum, invoice) => sum + Number(invoice.paid || 0), 0);
       const remaining = rows.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.total || 0) - Number(invoice.paid || 0)), 0);
