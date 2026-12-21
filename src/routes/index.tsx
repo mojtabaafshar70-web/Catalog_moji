@@ -2841,7 +2841,7 @@ function Dashboard() {
                       setSelectedDiscountIds([]);
                       setDiscountCategory(selectedCategory);
                       setDiscountValue("10");
-                      setDiscountUntil(todayISO());
+                      setDiscountUntil(tehranTodayISO());
                     }}
                   >
                     تخفیف برای کل دسته «{selectedCategory}»
