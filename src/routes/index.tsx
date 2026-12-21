@@ -1479,7 +1479,12 @@ function Dashboard() {
     );
   }
   async function saveDiscount(discountOverride?: number) {
-    const discount = Math.max(0, Math.min(100, Number(discountOverride ?? discountValue) || 0));
+    const rawDiscount = Number(discountOverride ?? discountValue);
+    if (discountOverride === undefined && (!Number.isFinite(rawDiscount) || rawDiscount < 1 || rawDiscount > 100)) {
+      notify("درصد تخفیف باید بین ۱ تا ۱۰۰ باشد.");
+      return;
+    }
+    const discount = discountOverride === 0 ? 0 : Math.max(1, Math.min(100, rawDiscount || 0));
     if (discount > 0 && (!discountUntil || !Number.isFinite(discountExpiryMs(discountUntil)) || discountExpiryMs(discountUntil) <= Date.now())) {
       notify("تاریخ پایان تخفیف باید امروز یا یک روز آینده باشد.");
       return;
