@@ -2887,7 +2887,7 @@ function Dashboard() {
                     <div className="product-row" key={p.id}>
                       {role === "manager" && (
                         <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه">
-                          <input type="checkbox" checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
+                          <input type="checkbox" aria-label={`انتخاب ${p.name} برای تخفیف`} checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
                           <span>انتخاب</span>
                         </label>
                       )}
