@@ -1478,8 +1478,8 @@ function Dashboard() {
         : "اعلان سفارش خاموش شد.",
     );
   }
-  async function saveDiscount() {
-    const discount = Math.max(0, Math.min(100, Number(discountValue) || 0));
+  async function saveDiscount(discountOverride?: number) {
+    const discount = Math.max(0, Math.min(100, Number(discountOverride ?? discountValue) || 0));
     if (discount > 0 && (!discountUntil || !Number.isFinite(discountExpiryMs(discountUntil)) || discountExpiryMs(discountUntil) <= Date.now())) {
       notify("تاریخ پایان تخفیف باید امروز یا یک روز آینده باشد.");
       return;
@@ -2907,7 +2907,7 @@ function Dashboard() {
                           </div>
                         ) : (
                           <div className="product-prices">
-                            {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (p.discount > 0 && p.discountUntil >= todayISO() ? (100 - p.discount) / 100 : 1))} تومان</strong>}
+                            {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (isDiscountActive(p.discount, p.discountUntil) ? (100 - p.discount) / 100 : 1))} تومان</strong>}
                             {isDiscountActive(p.discount, p.discountUntil) && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
                           </div>
                         )}
@@ -3089,25 +3089,7 @@ function Dashboard() {
                     </button>
                     <button
                       className="btn btn-outline modal-submit"
-                      onClick={() => {
-                        setProducts((v) =>
-                          v.map((p) =>
-                            (
-                              selectedDiscountIds.length
-                                ? selectedDiscountIds.includes(p.id)
-                                : discountProduct !== null
-                                  ? p.id === discountProduct
-                                  : p.category === discountCategory
-                            )
-                              ? { ...p, discount: 0, discountUntil: "" }
-                              : p,
-                          ),
-                        );
-                        setDiscountProduct(null);
-                        setDiscountCategory("");
-                        setSelectedDiscountIds([]);
-                        notify("تخفیف حذف شد.");
-                      }}
+                      onClick={() => { void saveDiscount(0); }}
                     >
                       حذف تخفیف
                     </button>
