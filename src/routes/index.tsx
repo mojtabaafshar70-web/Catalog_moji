@@ -172,7 +172,7 @@ const jalaliDateInput = (iso: string) => {
 };
 const jalaliDateToISO = (value: string) => {
   const normalized = value.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
-  const match = normalized.match(/^(\\d{4})[\\/.-](\\d{1,2})[\\/.-](\\d{1,2})$/);
+  const match = normalized.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);
   if (!match) return "";
   const target = match.slice(1).map(Number);
   const start = new Date(Date.UTC(target[0] + 621, 0, 1));
