@@ -417,3 +417,36 @@ iframe#nl-hud-frame {
 .customer-request-chat{padding:12px;border:1px solid #cfe4dc;border-radius:12px;background:#f7fcfa}
 .customer-request-chat>b{display:flex;align-items:center;gap:7px;color:#176b61;font-size:12px}
 .customer-request-chat-empty{color:#7b918b;font-size:11px}
+
+
+/* Timed discount campaign — manager selection */
+.discount-select-check{display:flex;align-items:center;gap:5px;flex:none;padding:7px 8px;border:1px solid rgba(22,190,190,.35);border-radius:10px;background:rgba(22,190,190,.08);color:var(--text);font-size:11px;white-space:nowrap}
+.discount-select-check input{width:17px;height:17px;accent-color:#11b9b5}
+.shop-special-offers{margin:18px auto 22px;padding:clamp(14px,2.6vw,24px);max-width:1200px;border:1px solid rgba(255,65,90,.72);border-radius:22px;background:radial-gradient(ellipse at 5% 0%,rgba(255,45,75,.18),transparent 42%),radial-gradient(ellipse at 95% 100%,rgba(0,218,210,.16),transparent 48%),linear-gradient(135deg,#171c2b,#101c28 58%,#15242d);box-shadow:0 0 0 1px rgba(0,235,225,.12) inset,0 0 24px rgba(255,40,75,.18),0 0 34px rgba(0,210,205,.12);color:#f7ffff}
+.shop-special-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.shop-special-kicker{display:inline-block;color:#ff7186;font-size:12px;font-weight:800;letter-spacing:.02em}
+.shop-special-heading h2{margin:5px 0 3px;color:#fff;font-size:clamp(19px,3vw,26px);font-weight:900;text-shadow:0 0 16px rgba(255,55,85,.35)}
+.shop-special-heading p{margin:0;color:#c2d5dc;font-size:12px}
+.shop-special-count{flex:none;padding:8px 11px;border:1px solid rgba(0,235,225,.5);border-radius:999px;background:rgba(0,210,205,.1);color:#83fff5;font-size:11px;font-weight:800}
+.shop-special-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:13px}
+.shop-special-card{min-width:0;padding:13px;border:1px solid rgba(255,72,100,.72);border-radius:17px;background:linear-gradient(155deg,rgba(49,25,42,.96),rgba(15,35,46,.98));box-shadow:0 0 17px rgba(255,42,82,.14),0 0 0 1px rgba(0,230,220,.1) inset}
+.shop-special-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px}
+.shop-special-percent{padding:5px 9px;border-radius:8px;background:linear-gradient(100deg,#ff3157,#d91c54);color:white;font-size:13px;font-weight:900;box-shadow:0 0 13px rgba(255,49,87,.4)}
+.shop-special-until{color:#c6e8e9;font-size:11px}
+.shop-special-product{display:flex;align-items:center;gap:11px;min-height:72px}
+.shop-special-product img,.shop-special-placeholder{width:66px;height:66px;flex:none;object-fit:cover;border-radius:12px;border:1px solid rgba(0,235,225,.42);background:#102a34}
+.shop-special-placeholder{display:grid;place-items:center;color:#75eee7}
+.shop-special-product b{display:block;color:#fff;font-size:14px;line-height:1.55}
+.shop-special-prices{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:5px}
+.shop-special-prices del{color:#aab8bf;font-size:11px}
+.shop-special-prices strong{color:#8ffff0;font-size:16px;font-weight:900;text-shadow:0 0 12px rgba(0,230,220,.22)}
+.shop-special-timer-label{text-align:center;margin:12px 0 5px;color:#d4e4e9;font-size:11px}
+.shop-special-timer{display:flex;align-items:center;justify-content:center;gap:8px;color:#fff;font-size:clamp(25px,5vw,34px);font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.04em;text-shadow:0 0 14px rgba(255,52,87,.45)}
+.shop-special-timer span{min-width:48px;padding:4px 7px;text-align:center;border:1px solid rgba(0,230,220,.4);border-radius:10px;background:rgba(4,17,25,.75);box-shadow:0 0 12px rgba(0,220,210,.12) inset}
+.shop-special-timer i{color:#ff7186;font-style:normal}
+.shop-special-timer-units{display:flex;justify-content:center;gap:39px;margin-top:3px;color:#a8c2ca;font-size:10px}
+.shop-special-add{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;padding:10px 12px;border:1px solid rgba(0,235,225,.7);border-radius:11px;background:linear-gradient(90deg,#0d8f91,#14bdb2);color:#04191d;font-size:12px;font-weight:900;box-shadow:0 0 14px rgba(0,220,210,.2)}
+.shop-special-add:active{transform:translateY(1px)}
+.shop-product-discounted{border:1px solid rgba(255,57,91,.8)!important;box-shadow:0 0 0 1px rgba(255,57,91,.18),0 0 18px rgba(255,57,91,.16)!important}
+.shop-product-discount-badge{display:inline-flex;align-items:center;width:max-content;max-width:100%;margin:4px 0;padding:4px 8px;border:1px solid rgba(255,67,98,.72);border-radius:7px;background:rgba(255,42,80,.12);color:#ff5e7d;font-size:11px;font-weight:900}
+@media(max-width:560px){.shop-special-heading{align-items:flex-start;flex-direction:column}.shop-special-count{align-self:flex-start}.shop-special-card{padding:11px}.shop-special-timer span{min-width:42px}}
