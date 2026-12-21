@@ -164,6 +164,27 @@ const initial: Entry[] = [];
 const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
 const discountExpiryMs = (date: string) => date ? new Date(`${date}T20:30:00.000Z`).getTime() : 0;
 const tehranTodayISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const jalaliDateInput = (iso: string) => {
+  if (!iso) return "";
+  const parts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(`${iso}T12:00:00`));
+  const get = (type: string) => parts.find(p => p.type === type)?.value || "";
+  return `${get("year")}/${get("month")}/${get("day")}`;
+};
+const jalaliDateToISO = (value: string) => {
+  const normalized = value.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
+  const match = normalized.match(/^(\\d{4})[\\/.-](\\d{1,2})[\\/.-](\\d{1,2})$/);
+  if (!match) return "";
+  const target = match.slice(1).map(Number);
+  const start = new Date(Date.UTC(target[0] + 621, 0, 1));
+  const end = new Date(Date.UTC(target[0] + 622, 3, 1));
+  for (const cursor = new Date(start); cursor < end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+    const iso = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth()+1).padStart(2,"0")}-${String(cursor.getUTCDate()).padStart(2,"0")}`;
+    const parts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(`${iso}T12:00:00`));
+    const get = (type: string) => Number(parts.find(p => p.type === type)?.value || 0);
+    if (get("year") === target[0] && get("month") === target[1] && get("day") === target[2]) return iso;
+  }
+  return "";
+};
 const isDiscountActive = (discount: number, until: string) => discount > 0 && discountExpiryMs(until) > Date.now();
 const nav: { id: Page; label: string; icon: any; group: string }[] = [
   { id: "home", label: "داشبورد", icon: LayoutDashboard, group: "اصلی" },
@@ -293,6 +314,7 @@ function Dashboard() {
     [discountCategory, setDiscountCategory] = useState(""),
     [discountValue, setDiscountValue] = useState("10"),
     [discountUntil, setDiscountUntil] = useState(tehranTodayISO()),
+    [discountUntilJalali, setDiscountUntilJalali] = useState(jalaliDateInput(tehranTodayISO())),
     [selectedDiscountIds, setSelectedDiscountIds] = useState<number[]>([]),
     [productEdit, setProductEdit] = useState<Product | null>(null),
     [productModalOpen, setProductModalOpen] = useState(false),
@@ -2779,7 +2801,7 @@ function Dashboard() {
                       </button>
                       <button className="btn btn-outline" type="button" onClick={() => {
                         if (!selectedDiscountIds.length) { notify("ابتدا محصولات موردنظر را از فهرست انتخاب کن."); return; }
-                        setDiscountProduct(null); setDiscountCategory(""); setDiscountValue("10"); setDiscountUntil(tehranTodayISO());
+                        setDiscountProduct(null); setDiscountCategory(""); setDiscountValue("10"); setDiscountUntil(tehranTodayISO()); setDiscountUntilJalali(jalaliDateInput(tehranTodayISO()));
                       }}>
                         <Tag size={15} /> پیشنهاد ویژه گروهی ({fmt(selectedDiscountIds.length)})
                       </button>
@@ -2942,7 +2964,7 @@ function Dashboard() {
                             setSelectedDiscountIds([]);
                             setDiscountProduct(p.id);
                             setDiscountValue(String(p.discount || 10));
-                            setDiscountUntil(p.discountUntil || tehranTodayISO());
+                            setDiscountUntil(p.discountUntil || tehranTodayISO()); setDiscountUntilJalali(jalaliDateInput(p.discountUntil || tehranTodayISO()));
                           }}
                           title="تخفیف زمان‌دار"
                         >
@@ -3083,12 +3105,24 @@ function Dashboard() {
                     />
                     <label className="field-label">مهلت پایان تخفیف</label>
                     <input
-                      className="form-input"
-                      type="date"
-                      value={discountUntil}
-                      onChange={(e) => setDiscountUntil(e.target.value)}
+                      className="form-input jalali-date-input"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      placeholder="۱۴۰۵/۰۹/۳۰"
+                      value={discountUntilJalali}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setDiscountUntilJalali(value);
+                        const iso = jalaliDateToISO(value);
+                        if (iso) setDiscountUntil(iso);
+                      }}
+                      onBlur={() => {
+                        const iso = jalaliDateToISO(discountUntilJalali);
+                        if (iso) { setDiscountUntil(iso); setDiscountUntilJalali(jalaliDateInput(iso)); }
+                      }}
                     />
-                    <p className="date-hint">تاریخ شمسی: {jalali(discountUntil)}</p>
+                    <p className="date-hint">تاریخ را شمسی وارد کن؛ نمونه: ۱۴۰۵/۰۹/۳۰</p>
                     <button className="btn btn-primary modal-submit" onClick={() => { void saveDiscount(); }}>
                       <Save size={16} /> ذخیره تخفیف
                     </button>
