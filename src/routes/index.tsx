@@ -3089,7 +3089,7 @@ function Dashboard() {
                       onChange={(e) => setDiscountUntil(e.target.value)}
                     />
                     <p className="date-hint">تاریخ شمسی: {jalali(discountUntil)}</p>
-                    <button className="btn btn-primary modal-submit" onClick={saveDiscount}>
+                    <button className="btn btn-primary modal-submit" onClick={() => { void saveDiscount(); }}>
                       <Save size={16} /> ذخیره تخفیف
                     </button>
                     <button
