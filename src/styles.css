@@ -389,6 +389,8 @@ html,body,#root,.app-shell{overflow-x:clip;max-width:100%;}
 /* Hide Netlify's injected free-tier gray HUD/badge completely. */
 iframe#nl-badge-frame,
 iframe#nl-hud-frame,
+iframe[src*="app.netlify.com/cdp/"],
+iframe[src*="netlify.com/cdp/"],
 #nl-badge,
 #nl-hud,
 [data-netlify-hud],
@@ -455,3 +457,15 @@ iframe#nl-hud-frame,
 .shop-product-discounted{border:1px solid rgba(255,57,91,.8)!important;box-shadow:0 0 0 1px rgba(255,57,91,.18),0 0 18px rgba(255,57,91,.16)!important}
 .shop-product-discount-badge{display:inline-flex;align-items:center;width:max-content;max-width:100%;margin:4px 0;padding:4px 8px;border:1px solid rgba(255,67,98,.72);border-radius:7px;background:rgba(255,42,80,.12);color:#ff5e7d;font-size:11px;font-weight:900}
 @media(max-width:560px){.shop-special-heading{align-items:flex-start;flex-direction:column}.shop-special-count{align-self:flex-start}.shop-special-card{padding:11px}.shop-special-timer span{min-width:42px}}
+
+
+/* Make crossed-out original prices unmistakably red, distinct from sale prices. */
+.public-shop .shop-price del,
+.public-shop .shop-special-prices del {
+  color: #ff263f !important;
+  -webkit-text-fill-color: #ff263f !important;
+  text-decoration: line-through !important;
+  text-decoration-color: #ff263f !important;
+  text-decoration-thickness: 2px !important;
+  opacity: 1 !important;
+}
