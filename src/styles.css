@@ -440,7 +440,7 @@ iframe#nl-hud-frame {
 .shop-special-prices{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:5px}
 .shop-special-prices del{color:#aab8bf;font-size:11px}
 .shop-special-prices strong{color:#8ffff0;font-size:16px;font-weight:900;text-shadow:0 0 12px rgba(0,230,220,.22)}
-.shop-special-timer-label{text-align:center;margin:12px 0 5px;color:#d4e4e9;font-size:11px}
+.shop-special-timer-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 2px 5px}.shop-special-timer-label{text-align:right;margin:0;color:#d4e4e9;font-size:11px}.shop-special-timer-date{color:#a9c5cc;font-size:9px;white-space:nowrap;opacity:.9}
 .shop-special-timer{display:flex;align-items:center;justify-content:center;gap:8px;color:#fff;font-size:clamp(25px,5vw,34px);font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.04em;text-shadow:0 0 14px rgba(255,52,87,.45)}
 .shop-special-timer span{min-width:48px;padding:4px 7px;text-align:center;border:1px solid rgba(0,230,220,.4);border-radius:10px;background:rgba(4,17,25,.75);box-shadow:0 0 12px rgba(0,220,210,.12) inset}
 .shop-special-timer i{color:#ff7186;font-style:normal}
