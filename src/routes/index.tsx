@@ -162,6 +162,8 @@ function inferCategory(name: string) {
 
 const initial: Entry[] = [];
 const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
+const discountExpiryMs = (date: string) => date ? new Date(`${date}T20:30:00.000Z`).getTime() : 0;
+const isDiscountActive = (discount: number, until: string) => discount > 0 && discountExpiryMs(until) > Date.now();
 const nav: { id: Page; label: string; icon: any; group: string }[] = [
   { id: "home", label: "داشبورد", icon: LayoutDashboard, group: "اصلی" },
   { id: "sales", label: "ثبت و لیست فروش", icon: TrendingUp, group: "عملیات" },
@@ -289,7 +291,8 @@ function Dashboard() {
     [discountProduct, setDiscountProduct] = useState<number | null>(null),
     [discountCategory, setDiscountCategory] = useState(""),
     [discountValue, setDiscountValue] = useState("10"),
-    [discountUntil, setDiscountUntil] = useState("2026-12-01"),
+    [discountUntil, setDiscountUntil] = useState(todayISO()),
+    [selectedDiscountIds, setSelectedDiscountIds] = useState<number[]>([]),
     [productEdit, setProductEdit] = useState<Product | null>(null),
     [productModalOpen, setProductModalOpen] = useState(false),
     [productName, setProductName] = useState(""),
@@ -1476,26 +1479,24 @@ function Dashboard() {
   }
   function saveDiscount() {
     const discount = Math.max(0, Math.min(100, Number(discountValue) || 0));
-    if (discountProduct !== null) {
-      setProducts((v) =>
-        v.map((p) =>
-          p.id === discountProduct
-            ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
-            : p,
-        ),
-      );
-    } else if (discountCategory) {
-      setProducts((v) =>
-        v.map((p) =>
-          p.category === discountCategory
-            ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
-            : p,
-        ),
-      );
+    if (discount > 0 && (!discountUntil || !Number.isFinite(discountExpiryMs(discountUntil)) || discountExpiryMs(discountUntil) <= Date.now())) {
+      notify("تاریخ پایان تخفیف باید امروز یا یک روز آینده باشد.");
+      return;
     }
+    const selected = new Set(selectedDiscountIds);
+    setProducts((current) => current.map((p) => {
+      const target = selectedDiscountIds.length
+        ? selected.has(p.id)
+        : discountProduct !== null
+          ? p.id === discountProduct
+          : !!discountCategory && p.category === discountCategory;
+      return target ? { ...p, discount, discountUntil: discount ? discountUntil : "" } : p;
+    }));
+    const count = selectedDiscountIds.length || (discountProduct !== null ? 1 : products.filter(p => p.category === discountCategory).length);
     setDiscountProduct(null);
     setDiscountCategory("");
-    notify(discount ? "تخفیف ذخیره شد." : "تخفیف حذف شد.");
+    setSelectedDiscountIds([]);
+    notify(discount ? `تخفیف ${count} محصول ذخیره شد.` : "تخفیف حذف شد.");
   }
   function editInvoiceRecord(r: InvoiceRecord) {
     setEditingInvoiceId(r.id);
@@ -2756,6 +2757,12 @@ function Dashboard() {
                       <button className="btn btn-primary" onClick={() => openProduct()}>
                         <Plus size={15} /> افزودن دستی کالا
                       </button>
+                      <button className="btn btn-outline" type="button" onClick={() => {
+                        if (!selectedDiscountIds.length) { notify("ابتدا محصولات موردنظر را از فهرست انتخاب کن."); return; }
+                        setDiscountProduct(null); setDiscountCategory(""); setDiscountValue("10"); setDiscountUntil(todayISO());
+                      }}>
+                        <Tag size={15} /> پیشنهاد ویژه گروهی ({fmt(selectedDiscountIds.length)})
+                      </button>
                     </div>
                   )}
                 </div>
@@ -2857,6 +2864,12 @@ function Dashboard() {
                 <div className="product-list">
                   {visibleProducts.map((p) => (
                     <div className="product-row" key={p.id}>
+                      {role === "manager" && (
+                        <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه">
+                          <input type="checkbox" checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
+                          <span>انتخاب</span>
+                        </label>
+                      )}
                       <div className="product-symbol">
                         {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:10}} /> : <Boxes size={19} />}
                       </div>
@@ -2873,13 +2886,13 @@ function Dashboard() {
                             </div>
                             <div className="partner-price-cell sale">
                               <span>قیمت فروش</span>
-                              <b>{sellingPrice(p) !== null ? `${fmt(sellingPrice(p)! * (p.discount > 0 && p.discountUntil >= todayISO() ? (100 - p.discount) / 100 : 1))} تومان` : "تعیین نشده"}</b>
+                              <b>{sellingPrice(p) !== null ? `${fmt(sellingPrice(p)! * (isDiscountActive(p.discount, p.discountUntil) ? (100 - p.discount) / 100 : 1))} تومان` : "تعیین نشده"}</b>
                             </div>
                           </div>
                         ) : (
                           <div className="product-prices">
                             {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (p.discount > 0 && p.discountUntil >= todayISO() ? (100 - p.discount) / 100 : 1))} تومان</strong>}
-                            {p.discount > 0 && p.discountUntil >= todayISO() && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
+                            {isDiscountActive(p.discount, p.discountUntil) && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
                           </div>
                         )}
                         {role === "manager" && (() => {
@@ -2905,6 +2918,7 @@ function Dashboard() {
                           className="icon-btn"
                           onClick={() => {
                             setDiscountCategory("");
+                            setSelectedDiscountIds([]);
                             setDiscountProduct(p.id);
                             setDiscountValue(String(p.discount || 10));
                             setDiscountUntil(p.discountUntil || todayISO());
@@ -3014,16 +3028,18 @@ function Dashboard() {
                   </div>
                 </div>
               )}
-              {(discountProduct !== null || !!discountCategory) && (
+              {(discountProduct !== null || !!discountCategory || selectedDiscountIds.length > 0) && (
                 <div className="modal-backdrop">
                   <div className="modal">
                     <div className="modal-head">
                       <div>
                         <span className="eyebrow">فروش ویژه</span>
                         <h2>
-                          {discountCategory
-                            ? `تخفیف دسته ${discountCategory}`
-                            : "تخفیف زمان‌دار محصول"}
+                          {selectedDiscountIds.length
+                            ? `پیشنهاد ویژه برای ${fmt(selectedDiscountIds.length)} محصول`
+                            : discountCategory
+                              ? `تخفیف دسته ${discountCategory}`
+                              : "تخفیف زمان‌دار محصول"}
                         </h2>
                       </div>
                       <button
@@ -3031,6 +3047,7 @@ function Dashboard() {
                         onClick={() => {
                           setDiscountProduct(null);
                           setDiscountCategory("");
+                          setSelectedDiscountIds([]);
                         }}
                       >
                         <X size={19} />
@@ -3060,9 +3077,11 @@ function Dashboard() {
                         setProducts((v) =>
                           v.map((p) =>
                             (
-                              discountProduct !== null
-                                ? p.id === discountProduct
-                                : p.category === discountCategory
+                              selectedDiscountIds.length
+                                ? selectedDiscountIds.includes(p.id)
+                                : discountProduct !== null
+                                  ? p.id === discountProduct
+                                  : p.category === discountCategory
                             )
                               ? { ...p, discount: 0, discountUntil: "" }
                               : p,
@@ -3070,6 +3089,7 @@ function Dashboard() {
                         );
                         setDiscountProduct(null);
                         setDiscountCategory("");
+                        setSelectedDiscountIds([]);
                         notify("تخفیف حذف شد.");
                       }}
                     >
