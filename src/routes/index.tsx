@@ -163,6 +163,7 @@ function inferCategory(name: string) {
 const initial: Entry[] = [];
 const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
 const discountExpiryMs = (date: string) => date ? new Date(`${date}T20:30:00.000Z`).getTime() : 0;
+const tehranTodayISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const isDiscountActive = (discount: number, until: string) => discount > 0 && discountExpiryMs(until) > Date.now();
 const nav: { id: Page; label: string; icon: any; group: string }[] = [
   { id: "home", label: "داشبورد", icon: LayoutDashboard, group: "اصلی" },
@@ -291,7 +292,7 @@ function Dashboard() {
     [discountProduct, setDiscountProduct] = useState<number | null>(null),
     [discountCategory, setDiscountCategory] = useState(""),
     [discountValue, setDiscountValue] = useState("10"),
-    [discountUntil, setDiscountUntil] = useState(todayISO()),
+    [discountUntil, setDiscountUntil] = useState(tehranTodayISO()),
     [selectedDiscountIds, setSelectedDiscountIds] = useState<number[]>([]),
     [productEdit, setProductEdit] = useState<Product | null>(null),
     [productModalOpen, setProductModalOpen] = useState(false),
@@ -1477,26 +1478,40 @@ function Dashboard() {
         : "اعلان سفارش خاموش شد.",
     );
   }
-  function saveDiscount() {
+  async function saveDiscount() {
     const discount = Math.max(0, Math.min(100, Number(discountValue) || 0));
     if (discount > 0 && (!discountUntil || !Number.isFinite(discountExpiryMs(discountUntil)) || discountExpiryMs(discountUntil) <= Date.now())) {
       notify("تاریخ پایان تخفیف باید امروز یا یک روز آینده باشد.");
       return;
     }
-    const selected = new Set(selectedDiscountIds);
-    setProducts((current) => current.map((p) => {
-      const target = selectedDiscountIds.length
-        ? selected.has(p.id)
-        : discountProduct !== null
-          ? p.id === discountProduct
-          : !!discountCategory && p.category === discountCategory;
-      return target ? { ...p, discount, discountUntil: discount ? discountUntil : "" } : p;
-    }));
-    const count = selectedDiscountIds.length || (discountProduct !== null ? 1 : products.filter(p => p.category === discountCategory).length);
-    setDiscountProduct(null);
-    setDiscountCategory("");
-    setSelectedDiscountIds([]);
-    notify(discount ? `تخفیف ${count} محصول ذخیره شد.` : "تخفیف حذف شد.");
+    const targets = products.filter((p) => selectedDiscountIds.length
+      ? selectedDiscountIds.includes(p.id)
+      : discountProduct !== null ? p.id === discountProduct
+      : !!discountCategory && p.category === discountCategory);
+    if (!targets.length) { notify("محصولی برای اعمال تخفیف انتخاب نشده است."); return; }
+    const token = authSessionRef.current?.access_token;
+    if (!token || !cloudProductsLoadedRef.current) { notify("اتصال پنل آماده نیست؛ دوباره وارد شو و چند لحظه بعد تلاش کن."); return; }
+    try {
+      const ids = targets.map(p => p.id);
+      const updated = await rest(`/rest/v1/products?legacy_id=in.(${ids.join(",")})`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ discount_percent: discount, discount_until: discount ? discountUntil : null }),
+      }, token);
+      if (!Array.isArray(updated) || updated.length !== targets.length) {
+        throw new Error("تعداد محصولات به‌روزشده با انتخاب‌ها مطابقت ندارد؛ تغییرات محلی اعمال نشد.");
+      }
+      const targetSet = new Set(ids);
+      setProducts(current => current.map(p => targetSet.has(p.id)
+        ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
+        : p));
+      setDiscountProduct(null);
+      setDiscountCategory("");
+      setSelectedDiscountIds([]);
+      notify(discount ? `تخفیف ${targets.length} محصول در فروشگاه مشتریان ذخیره شد.` : `تخفیف ${targets.length} محصول حذف شد.`);
+    } catch (e: any) {
+      notify(`ذخیره تخفیف انجام نشد: ${e?.message || "خطای نامشخص"}`);
+    }
   }
   function editInvoiceRecord(r: InvoiceRecord) {
     setEditingInvoiceId(r.id);
@@ -2759,7 +2774,7 @@ function Dashboard() {
                       </button>
                       <button className="btn btn-outline" type="button" onClick={() => {
                         if (!selectedDiscountIds.length) { notify("ابتدا محصولات موردنظر را از فهرست انتخاب کن."); return; }
-                        setDiscountProduct(null); setDiscountCategory(""); setDiscountValue("10"); setDiscountUntil(todayISO());
+                        setDiscountProduct(null); setDiscountCategory(""); setDiscountValue("10"); setDiscountUntil(tehranTodayISO());
                       }}>
                         <Tag size={15} /> پیشنهاد ویژه گروهی ({fmt(selectedDiscountIds.length)})
                       </button>
@@ -2823,6 +2838,7 @@ function Dashboard() {
                     className="btn btn-outline category-discount"
                     onClick={() => {
                       setDiscountProduct(null);
+                      setSelectedDiscountIds([]);
                       setDiscountCategory(selectedCategory);
                       setDiscountValue("10");
                       setDiscountUntil(todayISO());
@@ -2921,7 +2937,7 @@ function Dashboard() {
                             setSelectedDiscountIds([]);
                             setDiscountProduct(p.id);
                             setDiscountValue(String(p.discount || 10));
-                            setDiscountUntil(p.discountUntil || todayISO());
+                            setDiscountUntil(p.discountUntil || tehranTodayISO());
                           }}
                           title="تخفیف زمان‌دار"
                         >
