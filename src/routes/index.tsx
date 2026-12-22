@@ -289,7 +289,7 @@ function Dashboard() {
     [discountProduct, setDiscountProduct] = useState<number | null>(null),
     [discountCategory, setDiscountCategory] = useState(""),
     [discountValue, setDiscountValue] = useState("10"),
-    [discountUntil, setDiscountUntil] = useState("2026-12-01"),
+    [discountUntil, setDiscountUntil] = useState(todayISO()),
     [productEdit, setProductEdit] = useState<Product | null>(null),
     [productModalOpen, setProductModalOpen] = useState(false),
     [productName, setProductName] = useState(""),
@@ -1475,7 +1475,16 @@ function Dashboard() {
     );
   }
   function saveDiscount() {
-    const discount = Math.max(0, Math.min(100, Number(discountValue) || 0));
+    const enteredDiscount = Number(discountValue);
+    if (!Number.isFinite(enteredDiscount) || enteredDiscount < 1 || enteredDiscount > 100) {
+      notify("درصد تخفیف باید عددی بین ۱ تا ۱۰۰ باشد.");
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(discountUntil) || discountUntil < todayISO()) {
+      notify("تاریخ پایان تخفیف معتبر نیست یا در گذشته قرار دارد.");
+      return;
+    }
+    const discount = Math.round(enteredDiscount);
     if (discountProduct !== null) {
       setProducts((v) =>
         v.map((p) =>
@@ -2095,8 +2104,8 @@ function Dashboard() {
                   />
                   <Quick
                     icon={<ArrowDownLeft />}
-                    title="دریافت / پرداخت"
-                    desc="حساب‌ها و اشخاص"
+                    title="طلب و بدهی"
+                    desc="مدیریت طلب‌ها و بدهی‌های اشخاص"
                     onClick={() => setPage("accounts")}
                     tone="blue"
                   />
@@ -2137,7 +2146,7 @@ function Dashboard() {
                 />
                 <Stat
                   icon={<ClockIcon />}
-                  label="وجوه در راه کارت‌خوان"
+                  label="تسویه کارت‌خوان"
                   value={fmt(accountBalances.transit)}
                   unit="تومان"
                 />
