@@ -3398,18 +3398,16 @@ function Dashboard() {
                 <div className="product-list">
                   {visibleProducts.map((p) => (
                     <div className="product-row" key={p.id}>
-                      <div className="product-media-actions" style={{width:150,minWidth:132,flex:"0 0 150px",display:"flex",flexDirection:"column",alignItems:"stretch",gap:10}}>
-                        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,minHeight:54}}>
-                          {role === "manager" && (
-                            <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه">
-                              <input type="checkbox" aria-label={`انتخاب ${p.name} برای تخفیف`} checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
-                              <span>انتخاب</span>
-                            </label>
-                          )}
-                          <div className="product-symbol" style={{width:54,height:54}}>
-                            {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:10}} /> : <Boxes size={19} />}
-                          </div>
+                      <div className="product-media-actions" style={{width:"42%",maxWidth:280,minWidth:0,flex:"0 0 42%",display:"flex",flexDirection:"column",alignItems:"center",gap:12}}>
+                        <div className="product-symbol" style={{width:"100%",maxWidth:280,aspectRatio:"1 / 1",height:"auto",minHeight:0,borderRadius:18,overflow:"hidden",display:"grid",placeItems:"center",background:"#f0f0f0"}}>
+                          {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"contain",borderRadius:18}} /> : <Boxes size={30} />}
                         </div>
+                        {role === "manager" && (
+                          <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه" style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:8,minHeight:48,padding:"8px 14px",borderRadius:14,maxWidth:"100%"}}>
+                            <input type="checkbox" aria-label={`انتخاب ${p.name} برای تخفیف`} checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
+                            <span>انتخاب</span>
+                          </label>
+                        )}
                       </div>
                       <div className="product-info">
                         <b>{p.name}</b>
