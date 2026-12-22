@@ -3452,17 +3452,17 @@ function Dashboard() {
                           const rating = managerRatings[p.id];
                           if (!rating) return <small style={{display:"block",marginTop:6,color:"var(--muted)"}}>در حال دریافت امتیاز مشتریان…</small>;
                           const shown = rating.overrideRating ?? rating.averageRating;
-                          return <div style={{marginTop:8,padding:"8px 10px",borderRadius:10,background:"var(--surface-2, rgba(127,127,127,.08))"}}>
-                            <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
-                              <b style={{fontSize:12}}>امتیاز مشتریان:</b>
-                              <span style={{fontSize:12}}>{rating.averageRating.toFixed(1)} از ۵ · {fmt(rating.ratingCount)} رأی</span>
-                              {rating.overrideRating !== null && <small style={{color:"var(--accent,#b8860b)"}}>امتیاز دستی فعال: {rating.overrideRating.toFixed(1)}</small>}
+                          return <div style={{marginTop:8,padding:"7px 8px",borderRadius:10,background:"var(--surface-2, rgba(127,127,127,.08))",width:"100%",maxWidth:"100%",minWidth:0,boxSizing:"border-box",overflow:"hidden"}}>
+                            <div style={{display:"flex",alignItems:"center",gap:5,flexWrap:"wrap",minWidth:0,width:"100%"}}>
+                              <b style={{fontSize:11}}>امتیاز مشتریان:</b>
+                              <span style={{fontSize:11,overflowWrap:"anywhere"}}>{rating.averageRating.toFixed(1)} از ۵ · {fmt(rating.ratingCount)} رأی</span>
+                              {rating.overrideRating !== null && <small style={{fontSize:10,color:"var(--accent,#b8860b)",overflowWrap:"anywhere"}}>امتیاز دستی فعال: {rating.overrideRating.toFixed(1)}</small>}
                             </div>
-                            <div style={{display:"flex",alignItems:"center",gap:4,marginTop:5}}>
-                              {[1,2,3,4,5].map(n => <button key={n} type="button" className="icon-btn" title={`تنظیم امتیاز نمایشی روی ${n} از ۵`} aria-label={`تنظیم امتیاز روی ${n}`} onClick={() => setManagerProductRating(p,n)} style={{color:shown>=n?"#e5a000":"var(--muted)",fontSize:22,width:30,height:30,padding:0}}>★</button>)}
-                              <button type="button" className="btn btn-outline" onClick={() => setManagerProductRating(p,null)} style={{fontSize:11,padding:"5px 8px"}}>بازگشت به میانگین</button>
+                            <div style={{display:"flex",alignItems:"center",gap:3,marginTop:5,flexWrap:"wrap",minWidth:0,maxWidth:"100%"}}>
+                              {[1,2,3,4,5].map(n => <button key={n} type="button" className="icon-btn" title={`تنظیم امتیاز نمایشی روی ${n} از ۵`} aria-label={`تنظیم امتیاز روی ${n}`} onClick={() => setManagerProductRating(p,n)} style={{color:shown>=n?"#e5a000":"var(--muted)",fontSize:19,width:25,minWidth:25,height:25,padding:0,flex:"0 0 25px"}}>★</button>)}
+                              <button type="button" className="btn btn-outline" onClick={() => setManagerProductRating(p,null)} style={{fontSize:10,padding:"4px 6px",minHeight:27,maxWidth:"100%",whiteSpace:"normal",lineHeight:1.35}}>بازگشت به میانگین</button>
                             </div>
-                            <small style={{display:"block",marginTop:3,color:"var(--muted)"}}>امتیاز نمایشی در لینک مشتریان: {shown.toFixed(1)} از ۵</small>
+                            <small style={{display:"block",marginTop:3,color:"var(--muted)",fontSize:9,lineHeight:1.4,overflowWrap:"anywhere"}}>امتیاز نمایشی در لینک مشتریان: {shown.toFixed(1)} از ۵</small>
                           </div>;
                         })()}
                       </div>
