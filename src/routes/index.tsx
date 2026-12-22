@@ -3410,21 +3410,6 @@ function Dashboard() {
                             {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:10}} /> : <Boxes size={19} />}
                           </div>
                         </div>
-                        {role === "manager" && (
-                          <div className="product-management-actions" style={{display:"flex",flexDirection:"column",gap:8,width:"100%"}}>
-                            <button type="button" className="btn btn-primary" style={{minHeight:44,width:"100%",justifyContent:"center",fontSize:13,whiteSpace:"nowrap"}} onClick={() => openProduct(p)}>
-                              <Edit3 size={16} /> ویرایش محصول
-                            </button>
-                            <button type="button" className="btn btn-outline" style={{minHeight:44,width:"100%",justifyContent:"center",fontSize:13,color:"#b42318",borderColor:"#d92d20",whiteSpace:"nowrap"}} onClick={() => {
-                              if (!window.confirm(`محصول «${p.name}» حذف شود؟`)) return;
-                              setProducts(current => current.filter(item => item.id !== p.id));
-                              setSelectedDiscountIds(current => current.filter(id => id !== p.id));
-                              notify("محصول حذف شد.");
-                            }}>
-                              <Trash2 size={16} /> حذف محصول
-                            </button>
-                          </div>
-                        )}
                       </div>
                       <div className="product-info">
                         <b>{p.name}</b>
@@ -3446,6 +3431,21 @@ function Dashboard() {
                           <div className="product-prices">
                             {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (isDiscountActive(p.discount, p.discountUntil) ? (100 - p.discount) / 100 : 1))} تومان</strong>}
                             {isDiscountActive(p.discount, p.discountUntil) && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
+                          </div>
+                        )}
+                        {role === "manager" && (
+                          <div className="product-management-actions" style={{display:"flex",flexDirection:"row",gap:8,width:"100%",margin:"10px 0 8px",position:"relative",zIndex:2}}>
+                            <button type="button" className="btn btn-primary" style={{minHeight:46,flex:"1 1 0",justifyContent:"center",fontSize:13,whiteSpace:"nowrap",background:"#245a9b",color:"#fff",border:"2px solid #245a9b"}} onClick={() => openProduct(p)}>
+                              <Edit3 size={16} /> ویرایش محصول
+                            </button>
+                            <button type="button" className="btn btn-outline" style={{minHeight:46,flex:"1 1 0",justifyContent:"center",fontSize:13,color:"#b42318",border:"2px solid #d92d20",background:"#fff7f6",whiteSpace:"nowrap"}} onClick={() => {
+                              if (!window.confirm(`محصول «${p.name}» حذف شود؟`)) return;
+                              setProducts(current => current.filter(item => item.id !== p.id));
+                              setSelectedDiscountIds(current => current.filter(id => id !== p.id));
+                              notify("محصول حذف شد.");
+                            }}>
+                              <Trash2 size={16} /> حذف محصول
+                            </button>
                           </div>
                         )}
                         {role === "manager" && (() => {
