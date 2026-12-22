@@ -470,3 +470,10 @@ iframe#nl-hud-frame,
 }
 
 /* Rebuild deploy preview for the combined ledger and timed-discount branch. */
+
+/* Timed discounts: preserve the original storefront palette and card layout. */
+.public-shop .shop-discount-countdown{display:flex;flex-direction:column;gap:2px;margin:6px 0 8px;padding:7px 9px;border:1px solid rgba(8,125,120,.24);border-radius:9px;background:rgba(8,125,120,.07);color:#087d78;font-size:11px;line-height:1.7;}
+.public-shop .shop-discount-countdown b{font-weight:900;letter-spacing:.2px;}
+.public-shop .shop-discount-countdown small{color:#718b88;font-size:10px;}
+.public-shop .shop-price del.shop-original-price{color:#d83248!important;text-decoration:line-through!important;text-decoration-color:#d83248!important;text-decoration-thickness:2px!important;opacity:1!important;}
+@media(max-width:560px){.public-shop .shop-discount-countdown{padding:6px 7px;font-size:10px;}}
