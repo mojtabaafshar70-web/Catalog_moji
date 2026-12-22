@@ -3448,6 +3448,16 @@ function Dashboard() {
                         })()}
                       </div>
                       {role === "manager" && (
+                        <div className="product-management-actions" style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
+                          <button type="button" className="btn btn-outline" onClick={() => openProduct(p)}>
+                            <Edit3 size={15} /> ویرایش محصول
+                          </button>
+                          <button type="button" className="btn btn-outline" onClick={() => { openProduct(p); }}>
+                            <Trash2 size={15} /> حذف محصول
+                          </button>
+                        </div>
+                      )}
+                      {role === "manager" && (
                         <button
                           className="icon-btn"
                           onClick={() => {
