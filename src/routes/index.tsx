@@ -3453,7 +3453,7 @@ function Dashboard() {
                             <Edit3 size={15} /> ویرایش محصول
                           </button>
                           <button type="button" className="btn btn-outline" onClick={() => { openProduct(p); }}>
-                            <Trash2 size={15} /> حذف محصول
+                            <Trash2 size={15} /> گزینه حذف
                           </button>
                         </div>
                       )}
