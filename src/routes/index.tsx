@@ -3398,14 +3398,33 @@ function Dashboard() {
                 <div className="product-list">
                   {visibleProducts.map((p) => (
                     <div className="product-row" key={p.id}>
-                      {role === "manager" && (
-                        <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه">
-                          <input type="checkbox" aria-label={`انتخاب ${p.name} برای تخفیف`} checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
-                          <span>انتخاب</span>
-                        </label>
-                      )}
-                      <div className="product-symbol">
-                        {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:10}} /> : <Boxes size={19} />}
+                      <div className="product-media-actions" style={{width:150,minWidth:132,flex:"0 0 150px",display:"flex",flexDirection:"column",alignItems:"stretch",gap:10}}>
+                        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,minHeight:54}}>
+                          {role === "manager" && (
+                            <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه">
+                              <input type="checkbox" aria-label={`انتخاب ${p.name} برای تخفیف`} checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
+                              <span>انتخاب</span>
+                            </label>
+                          )}
+                          <div className="product-symbol" style={{width:54,height:54}}>
+                            {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:10}} /> : <Boxes size={19} />}
+                          </div>
+                        </div>
+                        {role === "manager" && (
+                          <div className="product-management-actions" style={{display:"flex",flexDirection:"column",gap:8,width:"100%"}}>
+                            <button type="button" className="btn btn-primary" style={{minHeight:44,width:"100%",justifyContent:"center",fontSize:13,whiteSpace:"nowrap"}} onClick={() => openProduct(p)}>
+                              <Edit3 size={16} /> ویرایش محصول
+                            </button>
+                            <button type="button" className="btn btn-outline" style={{minHeight:44,width:"100%",justifyContent:"center",fontSize:13,color:"#b42318",borderColor:"#d92d20",whiteSpace:"nowrap"}} onClick={() => {
+                              if (!window.confirm(`محصول «${p.name}» حذف شود؟`)) return;
+                              setProducts(current => current.filter(item => item.id !== p.id));
+                              setSelectedDiscountIds(current => current.filter(id => id !== p.id));
+                              notify("محصول حذف شد.");
+                            }}>
+                              <Trash2 size={16} /> حذف محصول
+                            </button>
+                          </div>
+                        )}
                       </div>
                       <div className="product-info">
                         <b>{p.name}</b>
@@ -3447,21 +3466,6 @@ function Dashboard() {
                           </div>;
                         })()}
                       </div>
-                      {role === "manager" && (
-                        <div className="product-management-actions" style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10,width:"100%",marginTop:14,paddingTop:12,borderTop:"1px solid var(--border, #d9e1e8)"}}>
-                          <button type="button" className="btn btn-primary" style={{minHeight:46,justifyContent:"center",fontSize:14}} onClick={() => openProduct(p)}>
-                            <Edit3 size={17} /> ویرایش محصول
-                          </button>
-                          <button type="button" className="btn btn-outline" style={{minHeight:46,justifyContent:"center",fontSize:14,color:"#b42318",borderColor:"#d92d20"}} onClick={() => {
-                            if (!window.confirm(`محصول «${p.name}» حذف شود؟`)) return;
-                            setProducts(current => current.filter(item => item.id !== p.id));
-                            setSelectedDiscountIds(current => current.filter(id => id !== p.id));
-                            notify("محصول برای حذف از کاتالوگ ثبت شد.");
-                          }}>
-                            <Trash2 size={17} /> حذف محصول
-                          </button>
-                        </div>
-                      )}
                       {role === "manager" && (
                         <button
                           className="icon-btn"
