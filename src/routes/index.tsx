@@ -3448,12 +3448,17 @@ function Dashboard() {
                         })()}
                       </div>
                       {role === "manager" && (
-                        <div className="product-management-actions" style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:10}}>
-                          <button type="button" className="btn btn-outline" onClick={() => openProduct(p)}>
-                            <Edit3 size={15} /> ویرایش محصول
+                        <div className="product-management-actions" style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10,width:"100%",marginTop:14,paddingTop:12,borderTop:"1px solid var(--border, #d9e1e8)"}}>
+                          <button type="button" className="btn btn-primary" style={{minHeight:46,justifyContent:"center",fontSize:14}} onClick={() => openProduct(p)}>
+                            <Edit3 size={17} /> ویرایش محصول
                           </button>
-                          <button type="button" className="btn btn-outline" onClick={() => { openProduct(p); }}>
-                            <Trash2 size={15} /> گزینه حذف
+                          <button type="button" className="btn btn-outline" style={{minHeight:46,justifyContent:"center",fontSize:14,color:"#b42318",borderColor:"#d92d20"}} onClick={() => {
+                            if (!window.confirm(`محصول «${p.name}» حذف شود؟`)) return;
+                            setProducts(current => current.filter(item => item.id !== p.id));
+                            setSelectedDiscountIds(current => current.filter(id => id !== p.id));
+                            notify("محصول برای حذف از کاتالوگ ثبت شد.");
+                          }}>
+                            <Trash2 size={17} /> حذف محصول
                           </button>
                         </div>
                       )}
@@ -3472,13 +3477,7 @@ function Dashboard() {
                           <Tag size={17} />
                         </button>
                       )}
-                      <button
-                        className="icon-btn"
-                        onClick={() => openProduct(p)}
-                        title={role === "partner" ? "ویرایش قیمت فروش" : "ویرایش کالا"}
-                      >
-                        <Edit3 size={17} />
-                      </button>
+
                     </div>
                   ))}
                 </div>
