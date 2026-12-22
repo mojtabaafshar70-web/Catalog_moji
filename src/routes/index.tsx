@@ -3434,17 +3434,17 @@ function Dashboard() {
                           </div>
                         )}
                         {role === "manager" && (
-                          <div className="product-management-actions" style={{display:"flex",flexDirection:"row",gap:8,width:"100%",margin:"10px 0 8px",position:"relative",zIndex:2}}>
-                            <button type="button" className="btn btn-primary" style={{minHeight:46,flex:"1 1 0",justifyContent:"center",fontSize:13,whiteSpace:"nowrap",background:"#245a9b",color:"#fff",border:"2px solid #245a9b"}} onClick={() => openProduct(p)}>
-                              <Edit3 size={16} /> ویرایش محصول
+                          <div className="product-management-actions" style={{display:"flex",flexDirection:"row",alignItems:"center",justifyContent:"flex-start",gap:7,width:"100%",maxWidth:"100%",minWidth:0,margin:"8px 0",position:"relative",zIndex:2,overflow:"visible"}}>
+                            <button type="button" className="btn btn-primary" title="ویرایش محصول" aria-label={`ویرایش محصول ${p.name}`} style={{minHeight:38,height:38,width:78,minWidth:0,maxWidth:78,flex:"0 1 78px",padding:"5px 6px",gap:4,justifyContent:"center",fontSize:10,whiteSpace:"nowrap",background:"#245a9b",color:"#fff",border:"1px solid #245a9b"}} onClick={() => openProduct(p)}>
+                              <Edit3 size={14} /> ویرایش
                             </button>
-                            <button type="button" className="btn btn-outline" style={{minHeight:46,flex:"1 1 0",justifyContent:"center",fontSize:13,color:"#b42318",border:"2px solid #d92d20",background:"#fff7f6",whiteSpace:"nowrap"}} onClick={() => {
+                            <button type="button" className="btn btn-outline" title="حذف محصول" aria-label={`حذف محصول ${p.name}`} style={{minHeight:38,height:38,width:70,minWidth:0,maxWidth:70,flex:"0 1 70px",padding:"5px 6px",gap:4,justifyContent:"center",fontSize:10,color:"#b42318",border:"1px solid #d92d20",background:"#fff7f6",whiteSpace:"nowrap"}} onClick={() => {
                               if (!window.confirm(`محصول «${p.name}» حذف شود؟`)) return;
                               setProducts(current => current.filter(item => item.id !== p.id));
                               setSelectedDiscountIds(current => current.filter(id => id !== p.id));
                               notify("محصول حذف شد.");
                             }}>
-                              <Trash2 size={16} /> حذف محصول
+                              <Trash2 size={14} /> حذف
                             </button>
                           </div>
                         )}
