@@ -468,3 +468,5 @@ iframe#nl-hud-frame,
   text-decoration-thickness: 2px !important;
   opacity: 1 !important;
 }
+
+/* Rebuild deploy preview for the combined ledger and timed-discount branch. */
