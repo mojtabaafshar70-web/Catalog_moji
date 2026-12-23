@@ -92,19 +92,29 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
 اگر هیچ رویداد مالی روشنی وجود ندارد events خالی بده.
 پیام کاربر: ${data.message}`;
 
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-      {
-        method: "POST",
-        signal: AbortSignal.timeout(25_000),
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" },
-        }),
-      },
-    );
-    if (!response.ok) return { ok: false as const, configured: true as const, events: [] };
+    let response: Response | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      response = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        {
+          method: "POST",
+          signal: AbortSignal.timeout(15_000),
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" },
+          }),
+        },
+      );
+      if (response.status !== 503 || attempt === 2) break;
+      const retryBody = await response.clone().text().catch(() => "");
+      console.warn("Tina financial AI temporary 503; retrying", { attempt: attempt + 1, detail: retryBody.slice(0, 300) });
+      await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+    }
+    if (!response?.ok) {
+      console.error("Tina financial AI request failed", { status: response?.status ?? 0 });
+      return { ok: false as const, configured: true as const, events: [] };
+    }
     const payload = (await response.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
@@ -139,14 +149,25 @@ export const chatWithTina = createServerFn({ method: "POST" })
 اگر کاربر قصد ثبت خرید، فروش، هزینه یا پرداخت دارد، اطلاعات لازم را بپرس و بگو هیچ چیز بدون تأیید ثبت نمی‌شود. اطلاعات، عدد یا تاریخ نساز.
 پاسخ کوتاه، گرم و فارسی باشد.
 پیام کاربر: ${data.message}`;
-      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
-        method: "POST",
-        signal: AbortSignal.timeout(20000),
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 350 } }),
-      });
-      if (!response.ok) return { ok: false as const, text: "", reason: "gemini_http" as const, status: response.status };
-      const payload = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+      let response: Response | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+          method: "POST",
+          signal: AbortSignal.timeout(15000),
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 350 } }),
+        });
+        if (response.status !== 503 || attempt === 2) break;
+        const retryBody = await response.clone().text().catch(() => "");
+        console.warn("Tina chat AI temporary 503; retrying", { attempt: attempt + 1, detail: retryBody.slice(0, 300) });
+        await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+      }
+      if (!response?.ok) {
+        const status = response?.status ?? 0;
+        console.error("Tina chat AI request failed", { status });
+        return { ok: false as const, text: "", reason: status === 503 ? "gemini_overloaded" as const : "gemini_http" as const, status };
+      }
+      const payload = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] }[] };
       const replyText = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim();
       return replyText ? { ok: true as const, text: replyText } : { ok: false as const, text: "", reason: "gemini_empty" as const };
     } catch (error) {
