@@ -41,10 +41,10 @@ export function AuditAgent({ entries = [], invoices = [], personAccountEvents = 
       else if (entry?.kind === "out") outcome += amount;
       else issues.push({ level: "error", title: "نوع گردش نامشخص", detail: `ردیف «${entry?.title || "بدون عنوان"}» ورودی یا خروجی مشخصی ندارد.` });
 
-      if (entry?.account && Object.prototype.hasOwnProperty.call(accountTotals, entry.account)) {
-        if (!(entry.tag || "").includes("فروش نسیه")) {
-          accountTotals[entry.account] += entry.kind === "in" ? amount : -amount;
-        }
+      const accountKey = entry?.account === "cashbox" ? "card" : entry?.account;
+      const isCreditSale = entry?.kind === "in" && String(entry?.tag || "").includes("فروش") && String(entry?.tag || "").includes("نسیه");
+      if (accountKey && Object.prototype.hasOwnProperty.call(accountTotals, accountKey) && !isCreditSale) {
+        accountTotals[accountKey] += entry.kind === "in" ? amount : -amount;
       }
     }
 
