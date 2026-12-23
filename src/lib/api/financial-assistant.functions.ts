@@ -167,7 +167,7 @@ export const chatWithTina = createServerFn({ method: "POST" })
         console.error("Tina chat AI request failed", { status });
         return { ok: false as const, text: "", reason: status === 503 ? "gemini_overloaded" as const : "gemini_http" as const, status };
       }
-      const payload = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] }[] };
+      const payload = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
       const replyText = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim();
       return replyText ? { ok: true as const, text: replyText } : { ok: false as const, text: "", reason: "gemini_empty" as const };
     } catch (error) {
