@@ -100,7 +100,7 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0, responseMimeType: "application/json" },
+          generationConfig: { responseMimeType: "application/json" },
         }),
       },
     );
@@ -151,7 +151,7 @@ export const chatWithTina = createServerFn({ method: "POST" })
           headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.45, maxOutputTokens: 350 },
+            generationConfig: { maxOutputTokens: 350 },
           }),
         },
       );
