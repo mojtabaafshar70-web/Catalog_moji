@@ -1438,7 +1438,15 @@ function Dashboard() {
         const reply = await chatWithTina({ data: { message: m, today: todayISO(), accessToken: authSessionRef.current?.access_token || "" } });
         assistantText = reply.ok
           ? reply.text
-          : "الان نتونستم پاسخ هوشمند بگیرم. لطفاً کمی بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده.";
+          : reply.reason === "session"
+            ? "نشست ورود معتبر نیست؛ یک‌بار خارج شو و دوباره وارد حساب شو. هیچ اطلاعاتی ثبت نشده."
+            : reply.reason === "key"
+              ? "کلید اتصال هوش مصنوعی روی سرور تنظیم نیست. هیچ اطلاعاتی ثبت نشده."
+              : reply.reason === "gemini_http"
+                ? `سرویس هوش مصنوعی خطای ${reply.status || "نامشخص"} برگرداند. هیچ اطلاعاتی ثبت نشده.`
+                : reply.reason === "gemini_empty"
+                  ? "سرویس هوش مصنوعی پاسخ متنی برنگرداند. هیچ اطلاعاتی ثبت نشده."
+                  : "ارتباط با سرویس هوش مصنوعی برقرار نشد. هیچ اطلاعاتی ثبت نشده.";
       } catch {
         assistantText = "ارتباط تینا با هوش مصنوعی قطع شد. دوباره امتحان کن؛ هیچ اطلاعاتی ثبت نشده.";
       }
