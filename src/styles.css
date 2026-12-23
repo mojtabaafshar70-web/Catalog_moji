@@ -521,3 +521,20 @@ iframe#nl-hud-frame,
 @media(max-width:350px){.public-shop .compact-shop-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 /* Remove platform-injected Netlify badges/HUD frames where browser policy permits. */
 body>iframe[src*="netlify.com"],body>iframe[id*="nl-"],body>div[id*="netlify-badge"],body>[class*="netlify-badge"],#netlify-badge,#netlify-hud{display:none!important;visibility:hidden!important;pointer-events:none!important}
+
+
+/* Safe manager dashboard cash-flow summary */
+.dashboard-finance-panel{margin:0 0 22px;padding:22px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(135deg,#fffdfa 0%,#f3f7f5 100%);box-shadow:var(--shadow)}
+.dashboard-finance-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+.dashboard-finance-heading h2{margin:3px 0 4px;color:var(--navy);font-size:19px;font-weight:900}
+.dashboard-finance-heading p{margin:0;color:var(--muted);font-size:12px}
+.dashboard-finance-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.dashboard-finance-card{min-width:0;padding:16px;border:1px solid #e4e9e4;border-radius:15px;background:#fff;display:flex;flex-direction:column;gap:5px}
+.dashboard-finance-card span{color:#71808a;font-size:12px;font-weight:700}
+.dashboard-finance-card strong{color:var(--navy);font-size:clamp(17px,2vw,25px);font-weight:900;line-height:1.5;overflow-wrap:anywhere}
+.dashboard-finance-card small{color:var(--muted);font-size:11px}
+.dashboard-finance-month{background:#f4faf8;border-color:#cfe4dc}
+.dashboard-finance-month em{font-style:normal;color:#668078;font-size:10px;line-height:1.8}
+.dashboard-finance-note{display:flex;align-items:flex-start;gap:7px;margin:13px 0 0;color:#77848a;font-size:11px;line-height:1.9}
+.dashboard-finance-note svg{flex:0 0 auto;margin-top:3px;color:var(--emerald)}
+@media(max-width:760px){.dashboard-finance-panel{padding:15px;border-radius:16px}.dashboard-finance-heading{align-items:flex-start}.dashboard-finance-heading h2{font-size:16px}.dashboard-finance-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dashboard-finance-card{padding:12px}.dashboard-finance-card strong{font-size:18px}}
