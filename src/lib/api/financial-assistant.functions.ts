@@ -93,9 +93,10 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
 پیام کاربر: ${data.message}`;
 
     let response: Response | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const fallbackModels = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"];
+    for (let attempt = 0; attempt < fallbackModels.length; attempt++) {
       response = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        `https://generativelanguage.googleapis.com/v1beta/models/${fallbackModels[attempt]}:generateContent`,
         {
           method: "POST",
           signal: AbortSignal.timeout(15_000),
@@ -106,10 +107,9 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
           }),
         },
       );
-      if (response.status !== 503 || attempt === 2) break;
+      if (response.status !== 503 || attempt === fallbackModels.length - 1) break;
       const retryBody = await response.clone().text().catch(() => "");
-      console.warn("Tina financial AI temporary 503; retrying", { attempt: attempt + 1, detail: retryBody.slice(0, 300) });
-      await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+      console.warn("Tina financial AI model overloaded; switching model", { failedModel: fallbackModels[attempt], nextModel: fallbackModels[attempt + 1], detail: retryBody.slice(0, 300) });
     }
     if (!response?.ok) {
       console.error("Tina financial AI request failed", { status: response?.status ?? 0 });
@@ -150,17 +150,17 @@ export const chatWithTina = createServerFn({ method: "POST" })
 پاسخ کوتاه، گرم و فارسی باشد.
 پیام کاربر: ${data.message}`;
       let response: Response | null = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+      const fallbackModels = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"];
+      for (let attempt = 0; attempt < fallbackModels.length; attempt++) {
+        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${fallbackModels[attempt]}:generateContent`, {
           method: "POST",
           signal: AbortSignal.timeout(15000),
           headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 350 } }),
         });
-        if (response.status !== 503 || attempt === 2) break;
+        if (response.status !== 503 || attempt === fallbackModels.length - 1) break;
         const retryBody = await response.clone().text().catch(() => "");
-        console.warn("Tina chat AI temporary 503; retrying", { attempt: attempt + 1, detail: retryBody.slice(0, 300) });
-        await new Promise((resolve) => setTimeout(resolve, 800 * (attempt + 1)));
+        console.warn("Tina chat AI model overloaded; switching model", { failedModel: fallbackModels[attempt], nextModel: fallbackModels[attempt + 1], detail: retryBody.slice(0, 300) });
       }
       if (!response?.ok) {
         const status = response?.status ?? 0;
