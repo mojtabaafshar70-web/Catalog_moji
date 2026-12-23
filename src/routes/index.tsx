@@ -1155,6 +1155,16 @@ function Dashboard() {
   };
   const income = entries.filter((x) => x.kind === "in").reduce((s, x) => s + receivedEntryAmount(x), 0),
     outcome = entries.filter((x) => x.kind === "out").reduce((s, x) => s + x.amount, 0);
+  const dashboardToday = todayISO();
+  const dashboardMonth = dashboardToday.slice(0, 7);
+  const dashboardTodayEntries = entries.filter((entry) => entry.date === dashboardToday);
+  const dashboardMonthEntries = entries.filter((entry) => entry.date?.startsWith(dashboardMonth));
+  const dashboardTodayIn = dashboardTodayEntries.filter((entry) => entry.kind === "in").reduce((sum, entry) => sum + receivedEntryAmount(entry), 0);
+  const dashboardTodayOut = dashboardTodayEntries.filter((entry) => entry.kind === "out").reduce((sum, entry) => sum + entry.amount, 0);
+  const dashboardMonthIn = dashboardMonthEntries.filter((entry) => entry.kind === "in").reduce((sum, entry) => sum + receivedEntryAmount(entry), 0);
+  const dashboardMonthOut = dashboardMonthEntries.filter((entry) => entry.kind === "out").reduce((sum, entry) => sum + entry.amount, 0);
+  const dashboardTodayNet = dashboardTodayIn - dashboardTodayOut;
+  const dashboardMonthNet = dashboardMonthIn - dashboardMonthOut;
   const accountBalances: Record<AccountSource, number> = { ...openingBalances };
   entries.forEach((entry) => {
     if (!entry.account || isCreditSaleFaceEntry(entry)) return;
@@ -2516,6 +2526,32 @@ function Dashboard() {
                     tone="blue"
                   />
                 </div>
+              </section>
+              <section className="dashboard-finance-panel" aria-label="خلاصه مالی امروز و ماه جاری">
+                <div className="dashboard-finance-heading">
+                  <div>
+                    <span className="mini-kicker">نمای مدیریتی</span>
+                    <h2>خلاصه گردش مالی</h2>
+                    <p>بر پایه رویدادهای مالی ثبت‌شده؛ بدون تغییر در اطلاعات حسابداری</p>
+                  </div>
+                  <button className="text-link" onClick={() => setPage("reports")}>گزارش‌های مالی <ChevronLeft size={15}/></button>
+                </div>
+                <div className="dashboard-finance-grid">
+                  <article className="dashboard-finance-card">
+                    <span>دریافت امروز</span><strong>{fmt(dashboardTodayIn)}</strong><small>تومان</small>
+                  </article>
+                  <article className="dashboard-finance-card">
+                    <span>پرداخت امروز</span><strong>{fmt(dashboardTodayOut)}</strong><small>تومان</small>
+                  </article>
+                  <article className="dashboard-finance-card">
+                    <span>خالص گردش امروز</span><strong dir="ltr">{dashboardTodayNet < 0 ? "−" : ""}{fmt(Math.abs(dashboardTodayNet))}</strong><small>تومان</small>
+                  </article>
+                  <article className="dashboard-finance-card dashboard-finance-month">
+                    <span>خالص گردش ماه جاری</span><strong dir="ltr">{dashboardMonthNet < 0 ? "−" : ""}{fmt(Math.abs(dashboardMonthNet))}</strong><small>تومان</small>
+                    <em>دریافت {fmt(dashboardMonthIn)} · پرداخت {fmt(dashboardMonthOut)}</em>
+                  </article>
+                </div>
+                <p className="dashboard-finance-note"><ShieldCheck size={14}/> این خلاصه، گردش وجوه ثبت‌شده است و با «سود خالص» تفاوت دارد؛ برای جلوگیری از نمایش سود اشتباه، بهای تمام‌شده و فاکتورهای نسیه جداگانه محاسبه می‌شوند.</p>
               </section>
               <section className="stats-grid">
                 <Stat icon={<Wallet />} label="موجودی کارت فروشگاه و نقدی" value={fmt(accountBalances.card + accountBalances.cash)} unit="تومان" onClick={() => openAccountEditor("all")} />
