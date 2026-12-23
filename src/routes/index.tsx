@@ -1189,6 +1189,10 @@ function Dashboard() {
       legacyCreditEntriesTotal(entries, invoiceHistory) -
       entries.filter((x) => x.tag === "وصول نسیه").reduce((sum, x) => sum + x.amount, 0),
   );
+  const dashboardOutOfStockProducts = products.filter((product) => Number(product.stock) <= 0);
+  const dashboardLowStockProducts = products.filter((product) => Number(product.stock) > 0 && Number(product.stock) <= 2);
+  const dashboardPendingOrders = webOrders.filter((order) => order.status === "pending");
+  const dashboardPaymentChecks = webOrders.filter((order) => Boolean(order.paymentReportedAt) && !order.paymentVerifiedAt);
   const visibleProducts = products
     .filter((p) => selectedCategory === "همه دسته‌ها" || p.category === selectedCategory)
     .filter((p) =>
@@ -2552,6 +2556,33 @@ function Dashboard() {
                   </article>
                 </div>
                 <p className="dashboard-finance-note"><ShieldCheck size={14}/> این خلاصه، گردش وجوه ثبت‌شده است و با «سود خالص» تفاوت دارد؛ برای جلوگیری از نمایش سود اشتباه، بهای تمام‌شده و فاکتورهای نسیه جداگانه محاسبه می‌شوند.</p>
+              </section>
+              <section className="dashboard-alert-center" aria-label="مرکز کنترل و هشدارهای مدیریتی">
+                <div className="dashboard-alert-heading">
+                  <div><span className="mini-kicker">کنترل هوشمند فروشگاه</span><h2>موارد نیازمند پیگیری</h2><p>بر اساس موجودی، سفارش‌ها و مانده‌های ثبت‌شده</p></div>
+                  <span className="dashboard-alert-live"><i/> به‌روزرسانی با اطلاعات پنل</span>
+                </div>
+                <div className="dashboard-alert-grid">
+                  <button type="button" className={dashboardOutOfStockProducts.length ? "dashboard-alert-card alert-danger" : "dashboard-alert-card"} onClick={() => setPage("inventory")}>
+                    <span className="dashboard-alert-icon"><Boxes size={19}/></span><span className="dashboard-alert-label">کالاهای ناموجود</span><strong>{fmt(dashboardOutOfStockProducts.length)}</strong><small>برای بررسی انبار لمس کن</small>
+                  </button>
+                  <button type="button" className={dashboardLowStockProducts.length ? "dashboard-alert-card alert-warning" : "dashboard-alert-card"} onClick={() => setPage("inventory")}>
+                    <span className="dashboard-alert-icon"><Bell size={19}/></span><span className="dashboard-alert-label">موجودی کم (۱ تا ۲ عدد)</span><strong>{fmt(dashboardLowStockProducts.length)}</strong><small>نیازمند بررسی و سفارش کالا</small>
+                  </button>
+                  <button type="button" className={dashboardPendingOrders.length ? "dashboard-alert-card alert-warning" : "dashboard-alert-card"} onClick={() => setPage("webOrders")}>
+                    <span className="dashboard-alert-icon"><ShoppingBag size={19}/></span><span className="dashboard-alert-label">سفارش‌های در انتظار</span><strong>{fmt(dashboardPendingOrders.length)}</strong><small>سفارش‌های تأییدنشده مشتریان</small>
+                  </button>
+                  <button type="button" className={dashboardPaymentChecks.length ? "dashboard-alert-card alert-warning" : "dashboard-alert-card"} onClick={() => setPage("webOrders")}>
+                    <span className="dashboard-alert-icon"><CreditCard size={19}/></span><span className="dashboard-alert-label">فیش‌های نیازمند تأیید</span><strong>{fmt(dashboardPaymentChecks.length)}</strong><small>اعلام پرداخت مشتریان</small>
+                  </button>
+                  <button type="button" className="dashboard-alert-card" onClick={() => setPage("accounts")}>
+                    <span className="dashboard-alert-icon"><ArrowDownLeft size={19}/></span><span className="dashboard-alert-label">طلب از مشتریان</span><strong>{fmt(creditSales)}</strong><small>تومان · مانده فروش نسیه</small>
+                  </button>
+                  <button type="button" className="dashboard-alert-card" onClick={() => setPage("debts")}>
+                    <span className="dashboard-alert-icon"><Wallet size={19}/></span><span className="dashboard-alert-label">بدهی به فروشندگان</span><strong>{fmt(supplierDebt)}</strong><small>تومان · مانده خریدها و بدهی‌ها</small>
+                  </button>
+                </div>
+                <p className="dashboard-alert-footnote">این بخش فقط وضعیت داده‌های ثبت‌شده را نمایش می‌دهد؛ هیچ موجودی، سفارش یا حسابی را خودکار تغییر نمی‌دهد.</p>
               </section>
               <section className="stats-grid">
                 <Stat icon={<Wallet />} label="موجودی کارت فروشگاه و نقدی" value={fmt(accountBalances.card + accountBalances.cash)} unit="تومان" onClick={() => openAccountEditor("all")} />
