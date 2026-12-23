@@ -130,11 +130,12 @@ const chatInputSchema = z.object({
 export const chatWithTina = createServerFn({ method: "POST" })
   .validator(chatInputSchema)
   .handler(async ({ data }) => {
-    if (!(await hasActiveSession(data.accessToken))) return { ok: false as const, text: "" };
-    const apiKey = bindings().GEMINI_API_KEY || process.env.GEMINI_API_KEY;
-    if (!apiKey) return { ok: false as const, text: "" };
+    try {
+      if (!(await hasActiveSession(data.accessToken))) return { ok: false as const, text: "", reason: "session" as const };
+      const apiKey = bindings().GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+      if (!apiKey) return { ok: false as const, text: "", reason: "key" as const };
 
-    const prompt = `تو تینا هستی، دستیار فارسی‌زبان و صمیمی فروشگاه ابزارآلات مجتبی. امروز ${data.today} است.
+      const prompt = `تو تینا هستی، دستیار فارسی‌زبان و صمیمی فروشگاه ابزارآلات مجتبی. امروز ${data.today} است.
 وظیفه اصلی تو گفت‌وگوی طبیعی و آزاد است، نه اینکه هر پیام را حتماً به سند مالی تبدیل کنی.
 به سلام، احوال‌پرسی، سؤال درباره توانایی‌ها و پرسش‌های عمومی، مستقیم و طبیعی جواب بده.
 اگر کاربر پرسید آیا می‌توانی فروش‌ها یا خریدها را ثبت کنی، روشن بگو بله؛ می‌تواند اطلاعات را محاوره‌ای بگوید و تو پیش‌نمایش می‌سازی، اما هیچ چیز بدون تأیید صریح او ثبت نمی‌شود.
@@ -142,7 +143,6 @@ export const chatWithTina = createServerFn({ method: "POST" })
 اگر پیام مبهم است، سؤال روشن‌کننده بپرس. ادعا نکن چیزی ثبت شده یا بررسی شده مگر اینکه ابزار آن را انجام داده باشد.
 پاسخ کوتاه، گرم، فارسی و محاوره‌ای باشد. از عبارت‌های تکراری مثل «رویداد مالی قابل استخراج نشد» برای گفت‌وگوی عادی استفاده نکن.
 پیام کاربر: ${data.message}`;
-    try {
       const response = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         {
@@ -155,13 +155,17 @@ export const chatWithTina = createServerFn({ method: "POST" })
           }),
         },
       );
-      if (!response.ok) return { ok: false as const, text: "" };
+      if (!response.ok) return { ok: false as const, text: "", reason: "gemini_http" as const, status: response.status };
       const payload = (await response.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
+        candidates?: { content?: { parts?: { text?: string }[] }[];
+        error?: { code?: number; message?: string; status?: string };
       };
-      const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
-      return text ? { ok: true as const, text } : { ok: false as const, text: "" };
-    } catch {
-      return { ok: false as const, text: "" };
+      const replyText = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
+      return replyText
+        ? { ok: true as const, text: replyText }
+        : { ok: false as const, text: "", reason: "gemini_empty" as const };
+    } catch (error) {
+      console.error("Tina chat request failed", error instanceof Error ? error.message : "unknown_error");
+      return { ok: false as const, text: "", reason: "network" as const };
     }
   });
