@@ -242,6 +242,31 @@ function inferCategory(name: string) {
 
 const initial: Entry[] = [];
 const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
+const discountExpiryMs = (date: string) => date ? new Date(`${date}T20:30:00.000Z`).getTime() : 0;
+const tehranTodayISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const jalaliDateInput = (iso: string) => {
+  if (!iso) return "";
+  const parts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(`${iso}T12:00:00`));
+  const get = (type: string) => parts.find(p => p.type === type)?.value || "";
+  return `${get("year")}/${get("month")}/${get("day")}`;
+};
+const jalaliDateToISO = (value: string) => {
+  const normalized = value.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
+  const match = normalized.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);
+  if (!match) return "";
+  const target = match.slice(1).map(Number);
+  const start = new Date(Date.UTC(target[0] + 621, 0, 1));
+  const end = new Date(Date.UTC(target[0] + 622, 3, 1));
+  for (const cursor = new Date(start); cursor < end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+    const iso = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth()+1).padStart(2,"0")}-${String(cursor.getUTCDate()).padStart(2,"0")}`;
+    const parts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(`${iso}T12:00:00`));
+    const get = (type: string) => Number(parts.find(p => p.type === type)?.value || 0);
+    if (get("year") === target[0] && get("month") === target[1] && get("day") === target[2]) return iso;
+  }
+  return "";
+};
+const isDiscountActive = (discount: number, until: string) => discount > 0 && discountExpiryMs(until) > Date.now();
+
 const nav: { id: Page; label: string; icon: any; group: string }[] = [
   { id: "home", label: "داشبورد", icon: LayoutDashboard, group: "اصلی" },
   { id: "sales", label: "ثبت و لیست فروش", icon: TrendingUp, group: "عملیات" },
@@ -370,7 +395,9 @@ function Dashboard() {
     [discountProduct, setDiscountProduct] = useState<number | null>(null),
     [discountCategory, setDiscountCategory] = useState(""),
     [discountValue, setDiscountValue] = useState("10"),
-    [discountUntil, setDiscountUntil] = useState("2026-12-01"),
+    [discountUntil, setDiscountUntil] = useState(tehranTodayISO()),
+    [discountUntilJalali, setDiscountUntilJalali] = useState(jalaliDateInput(tehranTodayISO())),
+    [selectedDiscountIds, setSelectedDiscountIds] = useState<number[]>([]),
     [productEdit, setProductEdit] = useState<Product | null>(null),
     [productModalOpen, setProductModalOpen] = useState(false),
     [productName, setProductName] = useState(""),
@@ -1128,6 +1155,16 @@ function Dashboard() {
   };
   const income = entries.filter((x) => x.kind === "in").reduce((s, x) => s + receivedEntryAmount(x), 0),
     outcome = entries.filter((x) => x.kind === "out").reduce((s, x) => s + x.amount, 0);
+  const dashboardToday = todayISO();
+  const dashboardMonth = dashboardToday.slice(0, 7);
+  const dashboardTodayEntries = entries.filter((entry) => entry.date === dashboardToday);
+  const dashboardMonthEntries = entries.filter((entry) => entry.date?.startsWith(dashboardMonth));
+  const dashboardTodayIn = dashboardTodayEntries.filter((entry) => entry.kind === "in").reduce((sum, entry) => sum + receivedEntryAmount(entry), 0);
+  const dashboardTodayOut = dashboardTodayEntries.filter((entry) => entry.kind === "out").reduce((sum, entry) => sum + entry.amount, 0);
+  const dashboardMonthIn = dashboardMonthEntries.filter((entry) => entry.kind === "in").reduce((sum, entry) => sum + receivedEntryAmount(entry), 0);
+  const dashboardMonthOut = dashboardMonthEntries.filter((entry) => entry.kind === "out").reduce((sum, entry) => sum + entry.amount, 0);
+  const dashboardTodayNet = dashboardTodayIn - dashboardTodayOut;
+  const dashboardMonthNet = dashboardMonthIn - dashboardMonthOut;
   const accountBalances: Record<AccountSource, number> = { ...openingBalances };
   entries.forEach((entry) => {
     if (!entry.account || isCreditSaleFaceEntry(entry)) return;
@@ -1152,6 +1189,10 @@ function Dashboard() {
       legacyCreditEntriesTotal(entries, invoiceHistory) -
       entries.filter((x) => x.tag === "وصول نسیه").reduce((sum, x) => sum + x.amount, 0),
   );
+  const dashboardOutOfStockProducts = products.filter((product) => Number(product.stock) <= 0);
+  const dashboardLowStockProducts = products.filter((product) => Number(product.stock) > 0 && Number(product.stock) <= 2);
+  const dashboardPendingOrders = webOrders.filter((order) => order.status === "pending");
+  const dashboardPaymentChecks = webOrders.filter((order) => Boolean(order.paymentReportedAt) && !order.paymentVerifiedAt);
   const visibleProducts = products
     .filter((p) => selectedCategory === "همه دسته‌ها" || p.category === selectedCategory)
     .filter((p) =>
@@ -1397,7 +1438,17 @@ function Dashboard() {
         const reply = await chatWithTina({ data: { message: m, today: todayISO(), accessToken: authSessionRef.current?.access_token || "" } });
         assistantText = reply.ok
           ? reply.text
-          : "الان نتونستم پاسخ هوشمند بگیرم. لطفاً کمی بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده.";
+          : reply.reason === "session"
+            ? "نشست ورود معتبر نیست؛ یک‌بار خارج شو و دوباره وارد حساب شو. هیچ اطلاعاتی ثبت نشده."
+            : reply.reason === "key"
+              ? "کلید اتصال هوش مصنوعی روی سرور تنظیم نیست. هیچ اطلاعاتی ثبت نشده."
+              : reply.reason === "gemini_overloaded"
+                ? "سرویس هوش مصنوعی فعلاً شلوغ است؛ تینا دو بار با فاصله دوباره تلاش کرد اما پاسخ نگرفت. چند دقیقه بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده."
+                : reply.reason === "gemini_http"
+                  ? `سرویس هوش مصنوعی خطای ${reply.status || "نامشخص"} برگرداند. هیچ اطلاعاتی ثبت نشده.`
+                  : reply.reason === "gemini_empty"
+                  ? "سرویس هوش مصنوعی پاسخ متنی برنگرداند. هیچ اطلاعاتی ثبت نشده."
+                  : "ارتباط با سرویس هوش مصنوعی برقرار نشد. هیچ اطلاعاتی ثبت نشده.";
       } catch {
         assistantText = "ارتباط تینا با هوش مصنوعی قطع شد. دوباره امتحان کن؛ هیچ اطلاعاتی ثبت نشده.";
       }
@@ -1819,28 +1870,45 @@ function Dashboard() {
         : "اعلان سفارش خاموش شد.",
     );
   }
-  function saveDiscount() {
-    const discount = Math.max(0, Math.min(100, Number(discountValue) || 0));
-    if (discountProduct !== null) {
-      setProducts((v) =>
-        v.map((p) =>
-          p.id === discountProduct
-            ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
-            : p,
-        ),
-      );
-    } else if (discountCategory) {
-      setProducts((v) =>
-        v.map((p) =>
-          p.category === discountCategory
-            ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
-            : p,
-        ),
-      );
+  async function saveDiscount(discountOverride?: number) {
+    const rawDiscount = Number(discountOverride ?? discountValue);
+    if (discountOverride === undefined && (!Number.isFinite(rawDiscount) || rawDiscount < 1 || rawDiscount > 100)) {
+      notify("درصد تخفیف باید بین ۱ تا ۱۰۰ باشد.");
+      return;
     }
-    setDiscountProduct(null);
-    setDiscountCategory("");
-    notify(discount ? "تخفیف ذخیره شد." : "تخفیف حذف شد.");
+    const discount = discountOverride === 0 ? 0 : Math.max(1, Math.min(100, rawDiscount || 0));
+    if (discount > 0 && (!discountUntil || !Number.isFinite(discountExpiryMs(discountUntil)) || discountExpiryMs(discountUntil) <= Date.now())) {
+      notify("تاریخ پایان تخفیف باید امروز یا یک روز آینده باشد.");
+      return;
+    }
+    const targets = products.filter((p) => selectedDiscountIds.length
+      ? selectedDiscountIds.includes(p.id)
+      : discountProduct !== null ? p.id === discountProduct
+      : !!discountCategory && p.category === discountCategory);
+    if (!targets.length) { notify("محصولی برای اعمال تخفیف انتخاب نشده است."); return; }
+    const token = authSessionRef.current?.access_token;
+    if (!token || !cloudProductsLoadedRef.current) { notify("اتصال پنل آماده نیست؛ دوباره وارد شو و چند لحظه بعد تلاش کن."); return; }
+    try {
+      const ids = targets.map(p => p.id);
+      const updated = await rest(`/rest/v1/products?legacy_id=in.(${ids.join(",")})`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ discount_percent: discount, discount_until: discount ? discountUntil : null }),
+      }, token);
+      if (!Array.isArray(updated) || updated.length !== targets.length) {
+        throw new Error("تعداد محصولات به‌روزشده با انتخاب‌ها مطابقت ندارد؛ تغییرات محلی اعمال نشد.");
+      }
+      const targetSet = new Set(ids);
+      setProducts(current => current.map(p => targetSet.has(p.id)
+        ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
+        : p));
+      setDiscountProduct(null);
+      setDiscountCategory("");
+      setSelectedDiscountIds([]);
+      notify(discount ? `تخفیف ${targets.length} محصول در فروشگاه مشتریان ذخیره شد.` : `تخفیف ${targets.length} محصول حذف شد.`);
+    } catch (e: any) {
+      notify(`ذخیره تخفیف انجام نشد: ${e?.message || "خطای نامشخص"}`);
+    }
   }
   function editInvoiceRecord(r: InvoiceRecord) {
     setEditingInvoiceId(r.id);
@@ -2472,6 +2540,59 @@ function Dashboard() {
                     tone="blue"
                   />
                 </div>
+              </section>
+              <section className="dashboard-finance-panel" aria-label="خلاصه مالی امروز و ماه جاری">
+                <div className="dashboard-finance-heading">
+                  <div>
+                    <span className="mini-kicker">نمای مدیریتی</span>
+                    <h2>خلاصه گردش مالی</h2>
+                    <p>بر پایه رویدادهای مالی ثبت‌شده؛ بدون تغییر در اطلاعات حسابداری</p>
+                  </div>
+                  <button className="text-link" onClick={() => setPage("reports")}>گزارش‌های مالی <ChevronLeft size={15}/></button>
+                </div>
+                <div className="dashboard-finance-grid">
+                  <article className="dashboard-finance-card">
+                    <span>دریافت امروز</span><strong>{fmt(dashboardTodayIn)}</strong><small>تومان</small>
+                  </article>
+                  <article className="dashboard-finance-card">
+                    <span>پرداخت امروز</span><strong>{fmt(dashboardTodayOut)}</strong><small>تومان</small>
+                  </article>
+                  <article className="dashboard-finance-card">
+                    <span>خالص گردش امروز</span><strong dir="ltr">{dashboardTodayNet < 0 ? "−" : ""}{fmt(Math.abs(dashboardTodayNet))}</strong><small>تومان</small>
+                  </article>
+                  <article className="dashboard-finance-card dashboard-finance-month">
+                    <span>خالص گردش ماه جاری</span><strong dir="ltr">{dashboardMonthNet < 0 ? "−" : ""}{fmt(Math.abs(dashboardMonthNet))}</strong><small>تومان</small>
+                    <em>دریافت {fmt(dashboardMonthIn)} · پرداخت {fmt(dashboardMonthOut)}</em>
+                  </article>
+                </div>
+                <p className="dashboard-finance-note"><ShieldCheck size={14}/> این خلاصه، گردش وجوه ثبت‌شده است و با «سود خالص» تفاوت دارد؛ برای جلوگیری از نمایش سود اشتباه، بهای تمام‌شده و فاکتورهای نسیه جداگانه محاسبه می‌شوند.</p>
+              </section>
+              <section className="dashboard-alert-center" aria-label="مرکز کنترل و هشدارهای مدیریتی">
+                <div className="dashboard-alert-heading">
+                  <div><span className="mini-kicker">کنترل هوشمند فروشگاه</span><h2>موارد نیازمند پیگیری</h2><p>بر اساس موجودی، سفارش‌ها و مانده‌های ثبت‌شده</p></div>
+                  <span className="dashboard-alert-live"><i/> به‌روزرسانی با اطلاعات پنل</span>
+                </div>
+                <div className="dashboard-alert-grid">
+                  <button type="button" className={dashboardOutOfStockProducts.length ? "dashboard-alert-card alert-danger" : "dashboard-alert-card"} onClick={() => setPage("inventory")}>
+                    <span className="dashboard-alert-icon"><Boxes size={19}/></span><span className="dashboard-alert-label">کالاهای ناموجود</span><strong>{fmt(dashboardOutOfStockProducts.length)}</strong><small>برای بررسی انبار لمس کن</small>
+                  </button>
+                  <button type="button" className={dashboardLowStockProducts.length ? "dashboard-alert-card alert-warning" : "dashboard-alert-card"} onClick={() => setPage("inventory")}>
+                    <span className="dashboard-alert-icon"><Bell size={19}/></span><span className="dashboard-alert-label">موجودی کم (۱ تا ۲ عدد)</span><strong>{fmt(dashboardLowStockProducts.length)}</strong><small>نیازمند بررسی و سفارش کالا</small>
+                  </button>
+                  <button type="button" className={dashboardPendingOrders.length ? "dashboard-alert-card alert-warning" : "dashboard-alert-card"} onClick={() => setPage("webOrders")}>
+                    <span className="dashboard-alert-icon"><ShoppingBag size={19}/></span><span className="dashboard-alert-label">سفارش‌های در انتظار</span><strong>{fmt(dashboardPendingOrders.length)}</strong><small>سفارش‌های تأییدنشده مشتریان</small>
+                  </button>
+                  <button type="button" className={dashboardPaymentChecks.length ? "dashboard-alert-card alert-warning" : "dashboard-alert-card"} onClick={() => setPage("webOrders")}>
+                    <span className="dashboard-alert-icon"><CreditCard size={19}/></span><span className="dashboard-alert-label">فیش‌های نیازمند تأیید</span><strong>{fmt(dashboardPaymentChecks.length)}</strong><small>اعلام پرداخت مشتریان</small>
+                  </button>
+                  <button type="button" className="dashboard-alert-card" onClick={() => setPage("accounts")}>
+                    <span className="dashboard-alert-icon"><ArrowDownLeft size={19}/></span><span className="dashboard-alert-label">طلب از مشتریان</span><strong>{fmt(creditSales)}</strong><small>تومان · مانده فروش نسیه</small>
+                  </button>
+                  <button type="button" className="dashboard-alert-card" onClick={() => setPage("debts")}>
+                    <span className="dashboard-alert-icon"><Wallet size={19}/></span><span className="dashboard-alert-label">بدهی به فروشندگان</span><strong>{fmt(supplierDebt)}</strong><small>تومان · مانده خریدها و بدهی‌ها</small>
+                  </button>
+                </div>
+                <p className="dashboard-alert-footnote">این بخش فقط وضعیت داده‌های ثبت‌شده را نمایش می‌دهد؛ هیچ موجودی، سفارش یا حسابی را خودکار تغییر نمی‌دهد.</p>
               </section>
               <section className="stats-grid">
                 <Stat icon={<Wallet />} label="موجودی کارت فروشگاه و نقدی" value={fmt(accountBalances.card + accountBalances.cash)} unit="تومان" onClick={() => openAccountEditor("all")} />
@@ -3246,6 +3367,12 @@ function Dashboard() {
                       <button className="btn btn-primary" onClick={() => openProduct()}>
                         <Plus size={15} /> افزودن دستی کالا
                       </button>
+                      <button className="btn btn-outline" type="button" onClick={() => {
+                        if (!selectedDiscountIds.length) { notify("ابتدا محصولات موردنظر را از فهرست انتخاب کن."); return; }
+                        setDiscountProduct(null); setDiscountCategory(""); setDiscountValue("10"); setDiscountUntil(tehranTodayISO()); setDiscountUntilJalali(jalaliDateInput(tehranTodayISO()));
+                      }}>
+                        <Tag size={15} /> پیشنهاد ویژه گروهی ({fmt(selectedDiscountIds.length)})
+                      </button>
                     </div>
                   )}
                 </div>
@@ -3306,9 +3433,10 @@ function Dashboard() {
                     className="btn btn-outline category-discount"
                     onClick={() => {
                       setDiscountProduct(null);
+                      setSelectedDiscountIds([]);
                       setDiscountCategory(selectedCategory);
                       setDiscountValue("10");
-                      setDiscountUntil(todayISO());
+                      setDiscountUntil(tehranTodayISO());
                     }}
                   >
                     تخفیف برای کل دسته «{selectedCategory}»
@@ -3347,6 +3475,12 @@ function Dashboard() {
                 <div className="product-list">
                   {visibleProducts.map((p) => (
                     <div className="product-row" key={p.id}>
+                      {role === "manager" && (
+                        <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه">
+                          <input type="checkbox" aria-label={`انتخاب ${p.name} برای تخفیف`} checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
+                          <span>انتخاب</span>
+                        </label>
+                      )}
                       <div className="product-symbol">
                         {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:10}} /> : <Boxes size={19} />}
                       </div>
@@ -3363,13 +3497,13 @@ function Dashboard() {
                             </div>
                             <div className="partner-price-cell sale">
                               <span>قیمت فروش</span>
-                              <b>{sellingPrice(p) !== null ? `${fmt(sellingPrice(p)! * (p.discount > 0 && p.discountUntil >= todayISO() ? (100 - p.discount) / 100 : 1))} تومان` : "تعیین نشده"}</b>
+                              <b>{sellingPrice(p) !== null ? `${fmt(sellingPrice(p)! * (isDiscountActive(p.discount, p.discountUntil) ? (100 - p.discount) / 100 : 1))} تومان` : "تعیین نشده"}</b>
                             </div>
                           </div>
                         ) : (
                           <div className="product-prices">
-                            {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (p.discount > 0 && p.discountUntil >= todayISO() ? (100 - p.discount) / 100 : 1))} تومان</strong>}
-                            {p.discount > 0 && p.discountUntil >= todayISO() && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
+                            {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (isDiscountActive(p.discount, p.discountUntil) ? (100 - p.discount) / 100 : 1))} تومان</strong>}
+                            {isDiscountActive(p.discount, p.discountUntil) && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
                           </div>
                         )}
                         {role === "manager" && (() => {
@@ -3395,9 +3529,10 @@ function Dashboard() {
                           className="icon-btn"
                           onClick={() => {
                             setDiscountCategory("");
+                            setSelectedDiscountIds([]);
                             setDiscountProduct(p.id);
                             setDiscountValue(String(p.discount || 10));
-                            setDiscountUntil(p.discountUntil || todayISO());
+                            setDiscountUntil(p.discountUntil || tehranTodayISO()); setDiscountUntilJalali(jalaliDateInput(p.discountUntil || tehranTodayISO()));
                           }}
                           title="تخفیف زمان‌دار"
                         >
@@ -3504,16 +3639,18 @@ function Dashboard() {
                   </div>
                 </div>
               )}
-              {(discountProduct !== null || !!discountCategory) && (
+              {(discountProduct !== null || !!discountCategory || selectedDiscountIds.length > 0) && (
                 <div className="modal-backdrop">
                   <div className="modal">
                     <div className="modal-head">
                       <div>
                         <span className="eyebrow">فروش ویژه</span>
                         <h2>
-                          {discountCategory
-                            ? `تخفیف دسته ${discountCategory}`
-                            : "تخفیف زمان‌دار محصول"}
+                          {selectedDiscountIds.length
+                            ? `پیشنهاد ویژه برای ${fmt(selectedDiscountIds.length)} محصول`
+                            : discountCategory
+                              ? `تخفیف دسته ${discountCategory}`
+                              : "تخفیف زمان‌دار محصول"}
                         </h2>
                       </div>
                       <button
@@ -3521,6 +3658,7 @@ function Dashboard() {
                         onClick={() => {
                           setDiscountProduct(null);
                           setDiscountCategory("");
+                          setSelectedDiscountIds([]);
                         }}
                       >
                         <X size={19} />
@@ -3534,29 +3672,31 @@ function Dashboard() {
                       onChange={(e) => setDiscountValue(e.target.value)}
                     />
                     <label className="field-label">مهلت پایان تخفیف</label>
-                    <PersianDateInput value={discountUntil} onChange={setDiscountUntil}/>
-                    <p className="date-hint">تاریخ شمسی: {jalali(discountUntil)}</p>
-                    <button className="btn btn-primary modal-submit" onClick={saveDiscount}>
+                    <input
+                      className="form-input jalali-date-input"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      placeholder="۱۴۰۵/۰۹/۳۰"
+                      value={discountUntilJalali}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setDiscountUntilJalali(value);
+                        const iso = jalaliDateToISO(value);
+                        if (iso) setDiscountUntil(iso);
+                      }}
+                      onBlur={() => {
+                        const iso = jalaliDateToISO(discountUntilJalali);
+                        if (iso) { setDiscountUntil(iso); setDiscountUntilJalali(jalaliDateInput(iso)); }
+                      }}
+                    />
+                    <p className="date-hint">تاریخ را شمسی وارد کن؛ نمونه: ۱۴۰۵/۰۹/۳۰</p>
+                    <button className="btn btn-primary modal-submit" onClick={() => { void saveDiscount(); }}>
                       <Save size={16} /> ذخیره تخفیف
                     </button>
                     <button
                       className="btn btn-outline modal-submit"
-                      onClick={() => {
-                        setProducts((v) =>
-                          v.map((p) =>
-                            (
-                              discountProduct !== null
-                                ? p.id === discountProduct
-                                : p.category === discountCategory
-                            )
-                              ? { ...p, discount: 0, discountUntil: "" }
-                              : p,
-                          ),
-                        );
-                        setDiscountProduct(null);
-                        setDiscountCategory("");
-                        notify("تخفیف حذف شد.");
-                      }}
+                      onClick={() => { void saveDiscount(0); }}
                     >
                       حذف تخفیف
                     </button>

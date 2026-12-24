@@ -92,19 +92,29 @@ amount همیشه عدد مثبت به تومان باشد. اعداد فارس�
 اگر هیچ رویداد مالی روشنی وجود ندارد events خالی بده.
 پیام کاربر: ${data.message}`;
 
-    const response = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-      {
-        method: "POST",
-        signal: AbortSignal.timeout(25_000),
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0, responseMimeType: "application/json" },
-        }),
-      },
-    );
-    if (!response.ok) return { ok: false as const, configured: true as const, events: [] };
+    let response: Response | null = null;
+    const fallbackModels = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"];
+    for (let attempt = 0; attempt < fallbackModels.length; attempt++) {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${fallbackModels[attempt]}:generateContent`,
+        {
+          method: "POST",
+          signal: AbortSignal.timeout(15_000),
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" },
+          }),
+        },
+      );
+      if (response.status !== 503 || attempt === fallbackModels.length - 1) break;
+      const retryBody = await response.clone().text().catch(() => "");
+      console.warn("Tina financial AI model overloaded; switching model", { failedModel: fallbackModels[attempt], nextModel: fallbackModels[attempt + 1], detail: retryBody.slice(0, 300) });
+    }
+    if (!response?.ok) {
+      console.error("Tina financial AI request failed", { status: response?.status ?? 0 });
+      return { ok: false as const, configured: true as const, events: [] };
+    }
     const payload = (await response.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
     };
@@ -130,38 +140,38 @@ const chatInputSchema = z.object({
 export const chatWithTina = createServerFn({ method: "POST" })
   .validator(chatInputSchema)
   .handler(async ({ data }) => {
-    if (!(await hasActiveSession(data.accessToken))) return { ok: false as const, text: "" };
-    const apiKey = bindings().GEMINI_API_KEY || process.env.GEMINI_API_KEY;
-    if (!apiKey) return { ok: false as const, text: "" };
-
-    const prompt = `تو تینا هستی، دستیار فارسی‌زبان و صمیمی فروشگاه ابزارآلات مجتبی. امروز ${data.today} است.
-وظیفه اصلی تو گفت‌وگوی طبیعی و آزاد است، نه اینکه هر پیام را حتماً به سند مالی تبدیل کنی.
-به سلام، احوال‌پرسی، سؤال درباره توانایی‌ها و پرسش‌های عمومی، مستقیم و طبیعی جواب بده.
-اگر کاربر پرسید آیا می‌توانی فروش‌ها یا خریدها را ثبت کنی، روشن بگو بله؛ می‌تواند اطلاعات را محاوره‌ای بگوید و تو پیش‌نمایش می‌سازی، اما هیچ چیز بدون تأیید صریح او ثبت نمی‌شود.
-اگر پیام درباره فروش، خرید، هزینه، دریافت، پرداخت، بدهی، موجودی یا فاکتور است ولی مبلغ/تاریخ/حساب یا جزئیات لازم ناقص است، دقیقاً فقط سؤال لازم را بپرس؛ عدد یا تاریخ نساز.
-اگر پیام مبهم است، سؤال روشن‌کننده بپرس. ادعا نکن چیزی ثبت شده یا بررسی شده مگر اینکه ابزار آن را انجام داده باشد.
-پاسخ کوتاه، گرم، فارسی و محاوره‌ای باشد. از عبارت‌های تکراری مثل «رویداد مالی قابل استخراج نشد» برای گفت‌وگوی عادی استفاده نکن.
-پیام کاربر: ${data.message}`;
     try {
-      const response = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-        {
+      if (!(await hasActiveSession(data.accessToken))) return { ok: false as const, text: "", reason: "session" as const };
+      const apiKey = bindings().GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+      if (!apiKey) return { ok: false as const, text: "", reason: "key" as const };
+      const prompt = `تو تینا هستی، دستیار فارسی‌زبان و صمیمی فروشگاه ابزارآلات مجتبی. امروز ${data.today} است.
+به سلام و احوال‌پرسی و پرسش‌های عمومی، طبیعی و کوتاه جواب بده. گفت‌وگوی عادی را به ثبت مالی تبدیل نکن.
+اگر کاربر قصد ثبت خرید، فروش، هزینه یا پرداخت دارد، اطلاعات لازم را بپرس و بگو هیچ چیز بدون تأیید ثبت نمی‌شود. اطلاعات، عدد یا تاریخ نساز.
+پاسخ کوتاه، گرم و فارسی باشد.
+پیام کاربر: ${data.message}`;
+      let response: Response | null = null;
+      const fallbackModels = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite"];
+      for (let attempt = 0; attempt < fallbackModels.length; attempt++) {
+        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${fallbackModels[attempt]}:generateContent`, {
           method: "POST",
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.timeout(15000),
           headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.45, maxOutputTokens: 350 },
-          }),
-        },
-      );
-      if (!response.ok) return { ok: false as const, text: "" };
-      const payload = (await response.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim();
-      return text ? { ok: true as const, text } : { ok: false as const, text: "" };
-    } catch {
-      return { ok: false as const, text: "" };
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 350 } }),
+        });
+        if (response.status !== 503 || attempt === fallbackModels.length - 1) break;
+        const retryBody = await response.clone().text().catch(() => "");
+        console.warn("Tina chat AI model overloaded; switching model", { failedModel: fallbackModels[attempt], nextModel: fallbackModels[attempt + 1], detail: retryBody.slice(0, 300) });
+      }
+      if (!response?.ok) {
+        const status = response?.status ?? 0;
+        console.error("Tina chat AI request failed", { status });
+        return { ok: false as const, text: "", reason: status === 503 ? "gemini_overloaded" as const : "gemini_http" as const, status };
+      }
+      const payload = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+      const replyText = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim();
+      return replyText ? { ok: true as const, text: replyText } : { ok: false as const, text: "", reason: "gemini_empty" as const };
+    } catch (error) {
+      console.error("Tina chat request failed", error instanceof Error ? error.message : "unknown_error");
+      return { ok: false as const, text: "", reason: "network" as const };
     }
   });
