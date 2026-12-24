@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { extractInvoice } from "@/lib/api/invoice-ocr.functions";
 import { getUser, loadSession, refreshSession, requestPasswordReset, updatePassword, rest, rpc, signIn, signOut, signUp, uploadProductImage } from "@/lib/supabase-client";
 import { chatWithTina, understandFinancialMessage } from "@/lib/api/financial-assistant.functions";
+import { AuditAgent } from "@/components/audit-agent";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   Activity,
@@ -66,6 +67,7 @@ type Page =
   | "webOrders"
   | "missingOrders"
   | "reports"
+  | "audit"
   | "calendar"
   | "tina"
   | "settings";
@@ -278,6 +280,7 @@ const nav: { id: Page; label: string; icon: any; group: string }[] = [
   { id: "webOrders", label: "سفارش‌های آنلاین", icon: ShoppingBag, group: "مدیریت" },
   { id: "missingOrders", label: "سفارشات ناموجود", icon: Search, group: "مدیریت" },
   { id: "reports", label: "گزارش‌های حسابداری", icon: FileText, group: "حسابداری" },
+  { id: "audit", label: "حسابرسی هوشمند", icon: ShieldCheck, group: "حسابداری" },
   { id: "calendar", label: "تقویم و رویدادها", icon: CalendarDays, group: "مدیریت" },
   { id: "tina", label: "دستیار هوشمند تینا", icon: Bot, group: "هوشمند" },
   { id: "settings", label: "تنظیمات و پوسته", icon: Settings, group: "مدیریت" },
@@ -3650,6 +3653,9 @@ function Dashboard() {
               onDetailsEntry={setDetailEntry}
               onEditInvoice={role === "manager" ? editInvoiceRecord : undefined}
             />
+          )}
+          {page === "audit" && (
+            <AuditAgent entries={entries} invoices={invoiceHistory} personAccountEvents={personAccountEvents} openingBalances={openingBalances} personBalances={personBalances} />
           )}
           {page === "reports" && (() => {
             const from = reportFrom <= reportTo ? reportFrom : reportTo;
