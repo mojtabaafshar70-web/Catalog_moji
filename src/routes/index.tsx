@@ -162,6 +162,30 @@ function inferCategory(name: string) {
 
 const initial: Entry[] = [];
 const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
+const discountExpiryMs = (date: string) => date ? new Date(`${date}T20:30:00.000Z`).getTime() : 0;
+const tehranTodayISO = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const jalaliDateInput = (iso: string) => {
+  if (!iso) return "";
+  const parts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(`${iso}T12:00:00`));
+  const get = (type: string) => parts.find(p => p.type === type)?.value || "";
+  return `${get("year")}/${get("month")}/${get("day")}`;
+};
+const jalaliDateToISO = (value: string) => {
+  const normalized = value.replace(/[۰-۹]/g, d => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, d => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).trim();
+  const match = normalized.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/);
+  if (!match) return "";
+  const target = match.slice(1).map(Number);
+  const start = new Date(Date.UTC(target[0] + 621, 0, 1));
+  const end = new Date(Date.UTC(target[0] + 622, 3, 1));
+  for (const cursor = new Date(start); cursor < end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+    const iso = `${cursor.getUTCFullYear()}-${String(cursor.getUTCMonth()+1).padStart(2,"0")}-${String(cursor.getUTCDate()).padStart(2,"0")}`;
+    const parts = new Intl.DateTimeFormat("en-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(`${iso}T12:00:00`));
+    const get = (type: string) => Number(parts.find(p => p.type === type)?.value || 0);
+    if (get("year") === target[0] && get("month") === target[1] && get("day") === target[2]) return iso;
+  }
+  return "";
+};
+const isDiscountActive = (discount: number, until: string) => discount > 0 && discountExpiryMs(until) > Date.now();
 const nav: { id: Page; label: string; icon: any; group: string }[] = [
   { id: "home", label: "داشبورد", icon: LayoutDashboard, group: "اصلی" },
   { id: "sales", label: "ثبت و لیست فروش", icon: TrendingUp, group: "عملیات" },
@@ -289,7 +313,9 @@ function Dashboard() {
     [discountProduct, setDiscountProduct] = useState<number | null>(null),
     [discountCategory, setDiscountCategory] = useState(""),
     [discountValue, setDiscountValue] = useState("10"),
-    [discountUntil, setDiscountUntil] = useState("2026-12-01"),
+    [discountUntil, setDiscountUntil] = useState(tehranTodayISO()),
+    [discountUntilJalali, setDiscountUntilJalali] = useState(jalaliDateInput(tehranTodayISO())),
+    [selectedDiscountIds, setSelectedDiscountIds] = useState<number[]>([]),
     [productEdit, setProductEdit] = useState<Product | null>(null),
     [productModalOpen, setProductModalOpen] = useState(false),
     [productName, setProductName] = useState(""),
@@ -1474,28 +1500,45 @@ function Dashboard() {
         : "اعلان سفارش خاموش شد.",
     );
   }
-  function saveDiscount() {
-    const discount = Math.max(0, Math.min(100, Number(discountValue) || 0));
-    if (discountProduct !== null) {
-      setProducts((v) =>
-        v.map((p) =>
-          p.id === discountProduct
-            ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
-            : p,
-        ),
-      );
-    } else if (discountCategory) {
-      setProducts((v) =>
-        v.map((p) =>
-          p.category === discountCategory
-            ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
-            : p,
-        ),
-      );
+  async function saveDiscount(discountOverride?: number) {
+    const rawDiscount = Number(discountOverride ?? discountValue);
+    if (discountOverride === undefined && (!Number.isFinite(rawDiscount) || rawDiscount < 1 || rawDiscount > 100)) {
+      notify("درصد تخفیف باید بین ۱ تا ۱۰۰ باشد.");
+      return;
     }
-    setDiscountProduct(null);
-    setDiscountCategory("");
-    notify(discount ? "تخفیف ذخیره شد." : "تخفیف حذف شد.");
+    const discount = discountOverride === 0 ? 0 : Math.max(1, Math.min(100, rawDiscount || 0));
+    if (discount > 0 && (!discountUntil || !Number.isFinite(discountExpiryMs(discountUntil)) || discountExpiryMs(discountUntil) <= Date.now())) {
+      notify("تاریخ پایان تخفیف باید امروز یا یک روز آینده باشد.");
+      return;
+    }
+    const targets = products.filter((p) => selectedDiscountIds.length
+      ? selectedDiscountIds.includes(p.id)
+      : discountProduct !== null ? p.id === discountProduct
+      : !!discountCategory && p.category === discountCategory);
+    if (!targets.length) { notify("محصولی برای اعمال تخفیف انتخاب نشده است."); return; }
+    const token = authSessionRef.current?.access_token;
+    if (!token || !cloudProductsLoadedRef.current) { notify("اتصال پنل آماده نیست؛ دوباره وارد شو و چند لحظه بعد تلاش کن."); return; }
+    try {
+      const ids = targets.map(p => p.id);
+      const updated = await rest(`/rest/v1/products?legacy_id=in.(${ids.join(",")})`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ discount_percent: discount, discount_until: discount ? discountUntil : null }),
+      }, token);
+      if (!Array.isArray(updated) || updated.length !== targets.length) {
+        throw new Error("تعداد محصولات به‌روزشده با انتخاب‌ها مطابقت ندارد؛ تغییرات محلی اعمال نشد.");
+      }
+      const targetSet = new Set(ids);
+      setProducts(current => current.map(p => targetSet.has(p.id)
+        ? { ...p, discount, discountUntil: discount ? discountUntil : "" }
+        : p));
+      setDiscountProduct(null);
+      setDiscountCategory("");
+      setSelectedDiscountIds([]);
+      notify(discount ? `تخفیف ${targets.length} محصول در فروشگاه مشتریان ذخیره شد.` : `تخفیف ${targets.length} محصول حذف شد.`);
+    } catch (e: any) {
+      notify(`ذخیره تخفیف انجام نشد: ${e?.message || "خطای نامشخص"}`);
+    }
   }
   function editInvoiceRecord(r: InvoiceRecord) {
     setEditingInvoiceId(r.id);
@@ -2756,6 +2799,12 @@ function Dashboard() {
                       <button className="btn btn-primary" onClick={() => openProduct()}>
                         <Plus size={15} /> افزودن دستی کالا
                       </button>
+                      <button className="btn btn-outline" type="button" onClick={() => {
+                        if (!selectedDiscountIds.length) { notify("ابتدا محصولات موردنظر را از فهرست انتخاب کن."); return; }
+                        setDiscountProduct(null); setDiscountCategory(""); setDiscountValue("10"); setDiscountUntil(tehranTodayISO()); setDiscountUntilJalali(jalaliDateInput(tehranTodayISO()));
+                      }}>
+                        <Tag size={15} /> پیشنهاد ویژه گروهی ({fmt(selectedDiscountIds.length)})
+                      </button>
                     </div>
                   )}
                 </div>
@@ -2816,9 +2865,10 @@ function Dashboard() {
                     className="btn btn-outline category-discount"
                     onClick={() => {
                       setDiscountProduct(null);
+                      setSelectedDiscountIds([]);
                       setDiscountCategory(selectedCategory);
                       setDiscountValue("10");
-                      setDiscountUntil(todayISO());
+                      setDiscountUntil(tehranTodayISO());
                     }}
                   >
                     تخفیف برای کل دسته «{selectedCategory}»
@@ -2857,6 +2907,12 @@ function Dashboard() {
                 <div className="product-list">
                   {visibleProducts.map((p) => (
                     <div className="product-row" key={p.id}>
+                      {role === "manager" && (
+                        <label className="discount-select-check" title="انتخاب برای پیشنهاد ویژه">
+                          <input type="checkbox" aria-label={`انتخاب ${p.name} برای تخفیف`} checked={selectedDiscountIds.includes(p.id)} onChange={(e) => setSelectedDiscountIds(current => e.target.checked ? [...current, p.id] : current.filter(id => id !== p.id))} />
+                          <span>انتخاب</span>
+                        </label>
+                      )}
                       <div className="product-symbol">
                         {p.imageUrl ? <img src={p.imageUrl} alt={p.name} style={{width:"100%",height:"100%",objectFit:"cover",borderRadius:10}} /> : <Boxes size={19} />}
                       </div>
@@ -2873,13 +2929,13 @@ function Dashboard() {
                             </div>
                             <div className="partner-price-cell sale">
                               <span>قیمت فروش</span>
-                              <b>{sellingPrice(p) !== null ? `${fmt(sellingPrice(p)! * (p.discount > 0 && p.discountUntil >= todayISO() ? (100 - p.discount) / 100 : 1))} تومان` : "تعیین نشده"}</b>
+                              <b>{sellingPrice(p) !== null ? `${fmt(sellingPrice(p)! * (isDiscountActive(p.discount, p.discountUntil) ? (100 - p.discount) / 100 : 1))} تومان` : "تعیین نشده"}</b>
                             </div>
                           </div>
                         ) : (
                           <div className="product-prices">
-                            {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (p.discount > 0 && p.discountUntil >= todayISO() ? (100 - p.discount) / 100 : 1))} تومان</strong>}
-                            {p.discount > 0 && p.discountUntil >= todayISO() && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
+                            {sellingPrice(p) !== null && <strong>{fmt(sellingPrice(p)! * (isDiscountActive(p.discount, p.discountUntil) ? (100 - p.discount) / 100 : 1))} تومان</strong>}
+                            {isDiscountActive(p.discount, p.discountUntil) && <span className="discount-chip">{fmt(p.discount)}٪ تخفیف تا {jalali(p.discountUntil)}</span>}
                           </div>
                         )}
                         {role === "manager" && (() => {
@@ -2905,9 +2961,10 @@ function Dashboard() {
                           className="icon-btn"
                           onClick={() => {
                             setDiscountCategory("");
+                            setSelectedDiscountIds([]);
                             setDiscountProduct(p.id);
                             setDiscountValue(String(p.discount || 10));
-                            setDiscountUntil(p.discountUntil || todayISO());
+                            setDiscountUntil(p.discountUntil || tehranTodayISO()); setDiscountUntilJalali(jalaliDateInput(p.discountUntil || tehranTodayISO()));
                           }}
                           title="تخفیف زمان‌دار"
                         >
@@ -3014,16 +3071,18 @@ function Dashboard() {
                   </div>
                 </div>
               )}
-              {(discountProduct !== null || !!discountCategory) && (
+              {(discountProduct !== null || !!discountCategory || selectedDiscountIds.length > 0) && (
                 <div className="modal-backdrop">
                   <div className="modal">
                     <div className="modal-head">
                       <div>
                         <span className="eyebrow">فروش ویژه</span>
                         <h2>
-                          {discountCategory
-                            ? `تخفیف دسته ${discountCategory}`
-                            : "تخفیف زمان‌دار محصول"}
+                          {selectedDiscountIds.length
+                            ? `پیشنهاد ویژه برای ${fmt(selectedDiscountIds.length)} محصول`
+                            : discountCategory
+                              ? `تخفیف دسته ${discountCategory}`
+                              : "تخفیف زمان‌دار محصول"}
                         </h2>
                       </div>
                       <button
@@ -3031,6 +3090,7 @@ function Dashboard() {
                         onClick={() => {
                           setDiscountProduct(null);
                           setDiscountCategory("");
+                          setSelectedDiscountIds([]);
                         }}
                       >
                         <X size={19} />
@@ -3045,33 +3105,30 @@ function Dashboard() {
                     />
                     <label className="field-label">مهلت پایان تخفیف</label>
                     <input
-                      className="form-input"
-                      type="date"
-                      value={discountUntil}
-                      onChange={(e) => setDiscountUntil(e.target.value)}
+                      className="form-input jalali-date-input"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      placeholder="۱۴۰۵/۰۹/۳۰"
+                      value={discountUntilJalali}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setDiscountUntilJalali(value);
+                        const iso = jalaliDateToISO(value);
+                        if (iso) setDiscountUntil(iso);
+                      }}
+                      onBlur={() => {
+                        const iso = jalaliDateToISO(discountUntilJalali);
+                        if (iso) { setDiscountUntil(iso); setDiscountUntilJalali(jalaliDateInput(iso)); }
+                      }}
                     />
-                    <p className="date-hint">تاریخ شمسی: {jalali(discountUntil)}</p>
-                    <button className="btn btn-primary modal-submit" onClick={saveDiscount}>
+                    <p className="date-hint">تاریخ را شمسی وارد کن؛ نمونه: ۱۴۰۵/۰۹/۳۰</p>
+                    <button className="btn btn-primary modal-submit" onClick={() => { void saveDiscount(); }}>
                       <Save size={16} /> ذخیره تخفیف
                     </button>
                     <button
                       className="btn btn-outline modal-submit"
-                      onClick={() => {
-                        setProducts((v) =>
-                          v.map((p) =>
-                            (
-                              discountProduct !== null
-                                ? p.id === discountProduct
-                                : p.category === discountCategory
-                            )
-                              ? { ...p, discount: 0, discountUntil: "" }
-                              : p,
-                          ),
-                        );
-                        setDiscountProduct(null);
-                        setDiscountCategory("");
-                        notify("تخفیف حذف شد.");
-                      }}
+                      onClick={() => { void saveDiscount(0); }}
                     >
                       حذف تخفیف
                     </button>
