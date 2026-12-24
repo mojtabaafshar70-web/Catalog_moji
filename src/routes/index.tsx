@@ -59,6 +59,9 @@ type Page =
   | "purchases"
   | "expenses"
   | "accounts"
+  | "peopleAccounts"
+  | "debts"
+  | "rent"
   | "inventory"
   | "webOrders"
   | "missingOrders"
@@ -83,6 +86,10 @@ type AssistantDraft = {
   balanceSet?: number | null;
   productName?: string;
   quantity?: number;
+  supplierAction?: "record" | "payment";
+  supplierName?: string;
+  supplierTargetId?: string;
+  note?: string;
 };
 const emptyBalances: AccountBalances = { cash: 0, card: 0, transit: 0 };
 type InvoicePayment = { id: number; amount: number; account: AccountSource; date: string };
@@ -120,6 +127,79 @@ type InvoiceRecord = {
   lines: InvoiceLine[];
   payments?: InvoicePayment[];
 };
+
+function isCreditSaleFaceEntry(entry: Entry) {
+  return entry.kind === "in" && entry.tag.includes("فروش") && entry.tag.includes("نسیه");
+}
+function creditEntryMatchesInvoice(entry: Entry, invoices: InvoiceRecord[]) {
+  if (!isCreditSaleFaceEntry(entry)) return false;
+  return invoices.some((invoice) =>
+    invoice.type === "sale" &&
+    invoice.date === entry.date &&
+    invoice.total === entry.amount &&
+    (!invoice.supplier || `${entry.title} ${entry.detail}`.includes(invoice.supplier)),
+  );
+}
+function legacyCreditEntriesTotal(entries: Entry[], invoices: InvoiceRecord[]) {
+  return entries
+    .filter(isCreditSaleFaceEntry)
+    .filter((entry) => !creditEntryMatchesInvoice(entry, invoices))
+    .reduce((sum, entry) => sum + entry.amount, 0);
+}
+function receivedEntryAmount(entry: Entry) {
+  return isCreditSaleFaceEntry(entry) ? 0 : entry.amount;
+}
+function sameLedgerValue(a: unknown, b: unknown) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+function mergeLedgerItems(base: any[], local: any[], remote: any[]) {
+  const b = new Map<string, any>((base || []).map((x: any) => [String(x.id), x] as [string, any]));
+  const l = new Map<string, any>((local || []).map((x: any) => [String(x.id), x] as [string, any]));
+  const r = new Map<string, any>((remote || []).map((x: any) => [String(x.id), x] as [string, any]));
+  const ids = new Set([...b.keys(), ...l.keys(), ...r.keys()]);
+  const out: any[] = [];
+  let conflicts = 0;
+  for (const id of ids) {
+    const bv = b.get(id), lv = l.get(id), rv = r.get(id);
+    const lc = !sameLedgerValue(lv, bv);
+    const rc = !sameLedgerValue(rv, bv);
+    let chosen: any;
+    if (lc && rc) { chosen = rv; conflicts++; }
+    else if (lc) chosen = lv;
+    else chosen = rv;
+    if (chosen !== undefined) out.push(chosen);
+  }
+  return { items: out, conflicts };
+}
+function mergeCloudLedger(base: any, local: any, remote: any) {
+  const entries = mergeLedgerItems(base?.entries || [], local?.entries || [], remote?.entries || []);
+  const invoices = mergeLedgerItems(base?.invoices || [], local?.invoices || [], remote?.invoices || []);
+  const personAccountEvents = mergeLedgerItems(base?.personAccountEvents || [], local?.personAccountEvents || [], remote?.personAccountEvents || []);
+  const personBalances = { ...(remote?.personBalances || {}) };
+  const keys = new Set([
+    ...Object.keys(base?.personBalances || {}),
+    ...Object.keys(local?.personBalances || {}),
+    ...Object.keys(remote?.personBalances || {}),
+  ]);
+  let conflicts = entries.conflicts + invoices.conflicts + personAccountEvents.conflicts;
+  for (const key of keys) {
+    const bv = base?.personBalances?.[key], lv = local?.personBalances?.[key], rv = remote?.personBalances?.[key];
+    const lc = !sameLedgerValue(lv, bv), rc = !sameLedgerValue(rv, bv);
+    if (lc && !rc) personBalances[key] = lv;
+    else if (lc && rc) conflicts++;
+    if (lc && lv === undefined && !rc) delete personBalances[key];
+  }
+  const localOpeningChanged = !sameLedgerValue(local?.openingBalances, base?.openingBalances);
+  const remoteOpeningChanged = !sameLedgerValue(remote?.openingBalances, base?.openingBalances);
+  const openingBalances = localOpeningChanged && !remoteOpeningChanged
+    ? local?.openingBalances : remote?.openingBalances;
+  if (localOpeningChanged && remoteOpeningChanged) conflicts++;
+  return {
+    state: { ...remote, entries: entries.items, invoices: invoices.items, personAccountEvents: personAccountEvents.items, personBalances, openingBalances },
+    conflicts,
+  };
+}
+
 const todayISO = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -225,6 +305,7 @@ function Dashboard() {
     [activityDetail, setActivityDetail] = useState(""),
     [title, setTitle] = useState(""),
     [amount, setAmount] = useState(""),
+    [creditSalePaid, setCreditSalePaid] = useState("0"),
     [activityDate, setActivityDate] = useState(todayISO()),
     [returnProductId, setReturnProductId] = useState<number | "">(""),
     [returnQty, setReturnQty] = useState("1"),
@@ -310,6 +391,15 @@ function Dashboard() {
     ]),
     [openingBalances, setOpeningBalances] = useState<AccountBalances>(emptyBalances),
     [personBalances, setPersonBalances] = useState<PersonBalances>({ manager: 0, partner: 0 }),
+    [personAccountEvents, setPersonAccountEvents] = useState<any[]>([]),
+    [personAccountPerson, setPersonAccountPerson] = useState<"manager" | "partner">("manager"),
+    [personAccountView, setPersonAccountView] = useState<"select" | "detail">("select"),
+    [personAccountDirection, setPersonAccountDirection] = useState<"claim" | "debt">("claim"),
+    [personAccountCounterparty, setPersonAccountCounterparty] = useState(""),
+    [personAccountAmount, setPersonAccountAmount] = useState(""),
+    [personAccountDate, setPersonAccountDate] = useState(todayISO()),
+    [personAccountNote, setPersonAccountNote] = useState(""),
+    [personAccountPaymentDrafts, setPersonAccountPaymentDrafts] = useState<Record<string, { amount: string; date: string }>>({}),
     [personBalanceDraft, setPersonBalanceDraft] = useState<PersonBalances>({
       manager: 0,
       partner: 0,
@@ -339,6 +429,11 @@ function Dashboard() {
   const cloudProductsLoadedRef = useRef(false);
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
   const knownPaymentReportsRef = useRef<Set<string> | null>(null);
+  const cloudLedgerReadyRef = useRef(false);
+  const cloudLedgerRevisionRef = useRef<number | null>(null);
+  const cloudLedgerBaselineRef = useRef<any>(null);
+  const cloudLedgerSaveTimerRef = useRef<any>(null);
+  const cloudLedgerSaveBusyRef = useRef(false);
 
   useEffect(() => {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
@@ -523,13 +618,34 @@ function Dashboard() {
       const imageUrl = await uploadLocalProductImage(p.imageUrl, token);
       uploaded.push(imageUrl === p.imageUrl ? p : { ...p, imageUrl });
     }
-    const rows = uploaded.map(p => ({
-      legacy_id: p.id, name: p.name, category_id: catMap.get(p.category) || null,
-      purchase_price: Math.max(0, Number(p.buy || 0)), sale_price: Math.max(0, Number(p.sell || 0)),
-      stock: Math.max(0, Number(p.stock || 0)), discount_percent: Math.max(0, Math.min(100, Number(p.discount || 0))),
-      discount_until: p.discountUntil || null, image_url: p.imageUrl || null, is_active: true, show_in_catalog: Number(p.sell || 0) > 0,
-    }));
-    if (rows.length) await rest(`/rest/v1/products?on_conflict=legacy_id`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(rows) }, token);
+    const normalizedName = (value: string) => value.normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase("fa");
+    const uniqueProducts = new Map<string, Product>();
+    for (const product of uploaded) {
+      const key = normalizedName(product.name || "");
+      if (key) uniqueProducts.set(key, product);
+    }
+    const existing = await rest(`/rest/v1/products?select=id,legacy_id,name`, {}, token);
+    type ExistingProductRow = { id: string | number; legacy_id?: string | number | null; name?: string | null };
+    const byLegacyId = new Map<string, ExistingProductRow>();
+    const byName = new Map<string, ExistingProductRow>();
+    for (const item of (existing || []) as ExistingProductRow[]) {
+      if (item.legacy_id !== null && item.legacy_id !== undefined) byLegacyId.set(String(item.legacy_id), item);
+      byName.set(normalizedName(String(item.name || "")), item);
+    }
+    for (const p of uniqueProducts.values()) {
+      const row = {
+        legacy_id: p.id, name: p.name, category_id: catMap.get(p.category) || null,
+        purchase_price: Math.max(0, Number(p.buy || 0)), sale_price: Math.max(0, Number(p.sell || 0)),
+        stock: Math.max(0, Number(p.stock || 0)), discount_percent: Math.max(0, Math.min(100, Number(p.discount || 0))),
+        discount_until: p.discountUntil || null, image_url: p.imageUrl || null, is_active: true, show_in_catalog: Number(p.sell || 0) > 0,
+      };
+      const match = byLegacyId.get(String(p.id)) || byName.get(normalizedName(p.name || ""));
+      if (match?.id) {
+        await rest(`/rest/v1/products?id=eq.${encodeURIComponent(String(match.id))}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) }, token);
+      } else {
+        await rest(`/rest/v1/products`, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify(row) }, token);
+      }
+    }
     return uploaded;
   }
 
@@ -800,6 +916,134 @@ function Dashboard() {
     managerCodeHash,
     storageReady,
   ]);
+
+  useEffect(() => {
+    if (!storageReady || !authUser?.id || !role) return;
+    let alive = true;
+    let localOnlyCount = 0;
+    cloudLedgerReadyRef.current = false;
+    (async () => {
+      try {
+        const token = authSessionRef.current?.access_token;
+        if (!token) throw new Error("نشست کاربری معتبر نیست؛ دوباره وارد شو.");
+        const result = await rpc("shop_panel_state_get_v2", {}, token);
+        const remote = result?.state && typeof result.state === "object" ? result.state : {};
+        const cloudEntries = Array.isArray(remote.entries) ? remote.entries : [];
+        const cloudInvoices = Array.isArray(remote.invoices) ? remote.invoices : [];
+        if (role === "manager") {
+          const parsedEntries = JSON.parse(localStorage.getItem("hesabdar-entries") || "[]");
+          const parsedInvoices = JSON.parse(localStorage.getItem("hesabdar-invoices") || "[]");
+          const localEntries = Array.isArray(parsedEntries) ? parsedEntries : [];
+          const localInvoices = Array.isArray(parsedInvoices) ? parsedInvoices : [];
+          const localOpening = JSON.parse(localStorage.getItem("hesabdar-opening-balances") || "null");
+          const localPeople = JSON.parse(localStorage.getItem("hesabdar-person-balances") || "{}");
+          const backupKey = "hesabdar-local-ledger-backup-before-cloud-v1";
+          if (!localStorage.getItem(backupKey)) {
+            try {
+              localStorage.setItem(backupKey, JSON.stringify({
+                savedAt: new Date().toISOString(),
+                entries: localEntries,
+                invoices: localInvoices,
+                openingBalances: localOpening,
+                personBalances: localPeople,
+              }));
+            } catch { /* cloud state remains authoritative; never block its load on backup quota */ }
+          }
+          const cloudEntryIds = new Set(cloudEntries.map((x: any) => String(x.id)));
+          const cloudInvoiceIds = new Set(cloudInvoices.map((x: any) => String(x.id)));
+          localOnlyCount = localEntries.filter((x: any) => !cloudEntryIds.has(String(x.id))).length
+            + localInvoices.filter((x: any) => !cloudInvoiceIds.has(String(x.id))).length;
+        }
+        if (!alive) return;
+        cloudLedgerBaselineRef.current = {
+          entries: cloudEntries,
+          invoices: cloudInvoices,
+          personAccountEvents: Array.isArray(remote.personAccountEvents) ? remote.personAccountEvents : [],
+          openingBalances: remote.openingBalances ?? null,
+          personBalances: remote.personBalances && typeof remote.personBalances === "object" ? remote.personBalances : {},
+        };
+        cloudLedgerRevisionRef.current = Number(result?.revision || 1);
+        setEntries(cloudEntries);
+        setInvoiceHistory(cloudInvoices);
+        setPersonAccountEvents(Array.isArray(remote.personAccountEvents) ? remote.personAccountEvents : []);
+        const opening = remote.openingBalances && typeof remote.openingBalances === "object"
+          ? { ...emptyBalances, ...remote.openingBalances } : emptyBalances;
+        setOpeningBalances(opening);
+        setOpeningDraft({ cash: String(opening.cash || 0), card: String(opening.card || 0), transit: String(opening.transit || 0) });
+        setOpeningBalancesConfigured(Boolean(remote.openingBalances));
+        const people = remote.personBalances && typeof remote.personBalances === "object" ? remote.personBalances : {};
+        const visiblePeople = { manager: Number(people.manager || 0), partner: Number(people.partner || 0) };
+        setPersonBalances(visiblePeople);
+        setPersonBalanceDraft(visiblePeople);
+        cloudLedgerReadyRef.current = true;
+        notify(localOnlyCount > 0
+          ? `دفتر ابری وصل شد. ${fmt(localOnlyCount)} رکورد فقط-محلی در پشتیبان گوشی محفوظ ماند و خودکار وارد دفتر نشد تا سوابق حذف‌شده برنگردد.`
+          : "دفتر حسابداری برنامه با دفتر ابری ربات تلگرام همگام شد.");
+      } catch (e: any) {
+        if (alive) notify(e?.message || "دریافت دفتر ابری انجام نشد؛ اطلاعات محلی دست‌نخورده باقی ماند.");
+      }
+    })();
+    return () => { alive = false; cloudLedgerReadyRef.current = false; };
+  }, [storageReady, authUser?.id, role]);
+
+  useEffect(() => {
+    if (!cloudLedgerReadyRef.current || role !== "manager" || !authUser?.id) return;
+    if (cloudLedgerSaveTimerRef.current) clearTimeout(cloudLedgerSaveTimerRef.current);
+    const baseline = cloudLedgerBaselineRef.current || {};
+    const snapshot = {
+      entries,
+      invoices: invoiceHistory,
+      personAccountEvents,
+      openingBalances: openingBalancesConfigured ? openingBalances : null,
+      personBalances: { ...(baseline.personBalances || {}), ...personBalances },
+    };
+    const saveNow = async () => {
+      if (cloudLedgerSaveBusyRef.current) {
+        cloudLedgerSaveTimerRef.current = setTimeout(saveNow, 300);
+        return;
+      }
+      cloudLedgerSaveBusyRef.current = true;
+      try {
+        const token = authSessionRef.current?.access_token;
+        if (!token) throw new Error("نشست کاربری منقضی شده است.");
+        let result = await rpc("shop_panel_state_save_v2", {
+          p_state: snapshot,
+          p_expected_revision: cloudLedgerRevisionRef.current,
+        }, token);
+        if (result?.conflict) {
+          const remote = result.state || {};
+          const merged = mergeCloudLedger(cloudLedgerBaselineRef.current || {}, snapshot, remote);
+          cloudLedgerBaselineRef.current = remote;
+          cloudLedgerRevisionRef.current = Number(result.revision);
+          setEntries(merged.state.entries || []);
+          setInvoiceHistory(merged.state.invoices || []);
+          setPersonAccountEvents(merged.state.personAccountEvents || []);
+          const opening = merged.state.openingBalances && typeof merged.state.openingBalances === "object"
+            ? { ...emptyBalances, ...merged.state.openingBalances } : emptyBalances;
+          setOpeningBalances(opening);
+          setOpeningDraft({ cash: String(opening.cash || 0), card: String(opening.card || 0), transit: String(opening.transit || 0) });
+          setOpeningBalancesConfigured(Boolean(merged.state.openingBalances));
+          const people = merged.state.personBalances || {};
+          const visiblePeople = { manager: Number(people.manager || 0), partner: Number(people.partner || 0) };
+          setPersonBalances(visiblePeople);
+          setPersonBalanceDraft(visiblePeople);
+          if (merged.conflicts > 0) notify("هم‌زمان با این گوشی، دفتر از ربات تغییر کرده بود؛ تغییرات هم‌پوشان با اولویت نسخه ابری حفظ شد. موارد دیگر دوباره همگام می‌شوند.");
+          else notify("تغییر هم‌زمان دفتر تشخیص داده شد؛ اطلاعات دو طرف با هم ادغام شد.");
+          return;
+        }
+        if (!result?.ok) throw new Error("ذخیره دفتر ابری از طرف سرور تأیید نشد.");
+        cloudLedgerRevisionRef.current = Number(result.revision);
+        cloudLedgerBaselineRef.current = snapshot;
+      } catch (e: any) {
+        notify(e?.message || "ذخیره دفتر ابری ناموفق بود؛ اطلاعات روی گوشی محفوظ است.");
+      } finally {
+        cloudLedgerSaveBusyRef.current = false;
+      }
+    };
+    cloudLedgerSaveTimerRef.current = setTimeout(saveNow, 800);
+    return () => { if (cloudLedgerSaveTimerRef.current) clearTimeout(cloudLedgerSaveTimerRef.current); };
+  }, [entries, invoiceHistory, openingBalances, openingBalancesConfigured, personBalances, role, authUser?.id]);
+
   async function hashManagerCode(code: string) {
     const data = new TextEncoder().encode(code);
     const digest = await crypto.subtle.digest("SHA-256", data);
@@ -882,28 +1126,30 @@ function Dashboard() {
     setToast(s);
     window.setTimeout(() => setToast(""), 2800);
   };
-  const income = entries.filter((x) => x.kind === "in").reduce((s, x) => s + x.amount, 0),
+  const income = entries.filter((x) => x.kind === "in").reduce((s, x) => s + receivedEntryAmount(x), 0),
     outcome = entries.filter((x) => x.kind === "out").reduce((s, x) => s + x.amount, 0);
   const accountBalances: Record<AccountSource, number> = { ...openingBalances };
   entries.forEach((entry) => {
-    if (!entry.account) return;
+    if (!entry.account || isCreditSaleFaceEntry(entry)) return;
     const source = (entry.account as string) === "cashbox" ? "card" : entry.account;
     accountBalances[source] += entry.kind === "in" ? entry.amount : -entry.amount;
   });
+  const supplierManualDebt = personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record").reduce((sum:number,r:any)=>sum+Number(r.amount||0),0);
   const supplierDebt = Math.max(
     0,
     invoiceHistory
       .filter((x) => x.type === "purchase")
       .reduce((sum, x) => sum + Math.max(0, x.total - x.paid), 0) +
       entries.filter((x) => x.tag === "خرید نسیه").reduce((sum, x) => sum + x.amount, 0) -
-      entries.filter((x) => x.tag === "پرداخت بدهی").reduce((sum, x) => sum + x.amount, 0),
+      entries.filter((x) => x.tag === "پرداخت بدهی").reduce((sum, x) => sum + x.amount, 0) +
+      supplierManualDebt,
   );
   const creditSales = Math.max(
     0,
     invoiceHistory
       .filter((x) => x.type === "sale")
       .reduce((sum, x) => sum + Math.max(0, x.total - x.paid), 0) +
-      entries.filter((x) => x.tag === "فروش نسیه").reduce((sum, x) => sum + x.amount, 0) -
+      legacyCreditEntriesTotal(entries, invoiceHistory) -
       entries.filter((x) => x.tag === "وصول نسیه").reduce((sum, x) => sum + x.amount, 0),
   );
   const visibleProducts = products
@@ -1038,6 +1284,9 @@ function Dashboard() {
     purchases: "خرید کالا و فاکتورها",
     expenses: "هزینه‌ها و پرداخت‌ها",
     accounts: "حساب‌ها و اشخاص",
+    peopleAccounts: "طلب و بدهی مدیر و شریک",
+    debts: "بدهی فروشنده‌ها",
+    rent: "کرایه مغازه",
     inventory: "انبار و موجودی کالا",
     webOrders: "سفارش‌های فروشگاه اینترنتی",
     missingOrders: "سفارشات ناموجود",
@@ -1097,24 +1346,55 @@ function Dashboard() {
     const m = message.trim();
     setMessage("");
     setChat((c) => [...c, { role: "user", text: m }]);
+    if (/گزارش\s*(?:خرید(?:ها)?|خریدهای)\s*(?:این\s*)?(?:ماه|ماه\s*جاری)|گزارش\s*خرید\s*این\s*ماه/.test(m)) {
+      const now = new Date();
+      const jp = jalaliParts(now);
+      const monthStart = jalaliToISO(`${jp.year}/${jp.month}/1`);
+      const nextMonth = jp.month === 12 ? `${jp.year + 1}/1/1` : `${jp.year}/${jp.month + 1}/1`;
+      const nextStart = jalaliToISO(nextMonth);
+      const monthEndDate = new Date(`${nextStart}T12:00:00`);
+      monthEndDate.setDate(monthEndDate.getDate() - 1);
+      const monthEnd = localISO(monthEndDate);
+      const rows = invoiceHistory.filter((invoice) => invoice.type === "purchase" && invoice.date >= monthStart && invoice.date <= monthEnd).sort((a, b) => a.date.localeCompare(b.date));
+      const total = rows.reduce((sum, invoice) => sum + Number(invoice.total || 0), 0);
+      const paid = rows.reduce((sum, invoice) => sum + Number(invoice.paid || 0), 0);
+      const remaining = rows.reduce((sum, invoice) => sum + Math.max(0, Number(invoice.total || 0) - Number(invoice.paid || 0)), 0);
+      const fmtDate = (value: string) => new Intl.DateTimeFormat("fa-IR-u-ca-persian", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${value}T12:00:00`));
+      const report = rows.length ? "📋 گزارش خریدهای ماه جاری\n\n" + rows.map((invoice, index) => `${index + 1}. ${invoice.supplier || "فروشنده نامشخص"}\nتاریخ: ${fmtDate(invoice.date)}\nمبلغ فاکتور: ${fmt(invoice.total)} تومان\nپرداخت‌شده: ${fmt(invoice.paid)} تومان\nمانده: ${fmt(Math.max(0, invoice.total - invoice.paid))} تومان`).join("\n\n") + `\n\nجمع خریدها: ${fmt(total)} تومان\nجمع پرداختی: ${fmt(paid)} تومان\nمانده بدهی: ${fmt(remaining)} تومان` : "در ماه جاری فاکتور خریدی در دفتر ثبت نشده است."; 
+      setChat(c => [...c, { role: "assistant", text: report }]);
+      speakTina(report);
+      return;
+    }
+    if (/گزارش\s*(کل\s*)?بدهی(?:‌ها|ها)?|گزارش\s*بدهی\s*فروشنده/.test(m)) {
+      const records=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record");
+      const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
+      const names=[...new Set(records.map((e:any)=>String(e.counterparty||"").trim()).filter(Boolean))] as string[];
+      const balances=names.map(name=>({name,balance:records.filter((r:any)=>String(r.counterparty||"").trim()===name).reduce((sum:number,r:any)=>sum+Math.max(0,Number(r.amount||0)-payments.filter((p:any)=>p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0)),0)}));
+      const total=balances.reduce((n,x)=>n+x.balance,0);
+      const report=balances.length ? "📋 گزارش کل بدهی فروشنده‌ها\n\n"+balances.map(x=>"• "+x.name+": "+fmt(x.balance)+" تومان").join("\n")+"\n\nجمع کل بدهی: "+fmt(total)+" تومان" : "هنوز بدهی فروشنده‌ای در دفتر ثبت نشده است.";
+      setChat(c=>[...c,{role:"assistant",text:report}]);speakTina(report);return;
+    }
     let drafts: AssistantDraft[] = [];
     const needsFinancialParsing = /(فروش|خرید|هزینه|پرداخت|دریافت|بدهی|طلب|مرجوع|موجودی|تسویه|فاکتور|نقدی|کارت.?خوان|کارت فروشگاه|پول داد|برداشت)/.test(m);
+    const supplierPaymentIntent=/از\s+حساب\s+.{1,80}پرداخت/.test(m);
     if (needsFinancialParsing) {
       try {
-        const result = await understandFinancialMessage({ data: { message: m, today: todayISO() } });
+        const result = await understandFinancialMessage({ data: { message: m, today: todayISO(), accessToken: authSessionRef.current?.access_token || "" } });
         if (result.ok) drafts = result.events;
       } catch {
         /* Fall back to the local parser for basic financial entries. */
       }
-      if (!drafts.length) drafts = parseFinancialMessage(m);
+      if (!drafts.length && !supplierPaymentIntent) drafts = parseFinancialMessage(m);
     }
     setAssistantDrafts(drafts);
     let assistantText = "";
-    if (drafts.length) {
+    if (supplierPaymentIntent && !drafts.some(d=>d.supplierAction==="payment")) {
+      assistantText = "برای ثبت پرداخت از حساب فروشنده، نام دقیق فروشنده، مبلغ، تاریخ شمسی و اینکه از کارت فروشگاه بوده یا نقدی را مشخص کن. هنوز چیزی ثبت نشده است.";
+    } else if (drafts.length) {
       assistantText = "این رویدادها را تشخیص دادم. قبل از تأیید، مبلغ، تاریخ و حساب هرکدام را بررسی کن؛ هنوز چیزی ثبت نشده است.";
     } else {
       try {
-        const reply = await chatWithTina({ data: { message: m, today: todayISO() } });
+        const reply = await chatWithTina({ data: { message: m, today: todayISO(), accessToken: authSessionRef.current?.access_token || "" } });
         assistantText = reply.ok
           ? reply.text
           : "الان نتونستم پاسخ هوشمند بگیرم. لطفاً کمی بعد دوباره پیام بده؛ هیچ اطلاعاتی ثبت نشده.";
@@ -1127,6 +1407,10 @@ function Dashboard() {
   }
   async function confirmAssistantEntries() {
     if (!assistantDrafts.length) return;
+    const supplierDrafts=assistantDrafts.filter(d=>!!d.supplierAction);
+    const normalDrafts=assistantDrafts.filter(d=>!d.supplierAction);
+    if(supplierDrafts.some(d=>!d.supplierName?.trim()||!d.amount||!d.date)){notify("نام فروشنده، مبلغ و تاریخ را کامل کن.");return;}
+    if(supplierDrafts.some(d=>d.supplierAction==="payment"&&d.account!=="card"&&d.account!=="cash")){notify("برای پرداخت بدهی فروشنده، کارت فروشگاه یا نقدی را مشخص کن.");return;}
     if (
       assistantDrafts.some(
         (draft) =>
@@ -1167,20 +1451,35 @@ function Dashboard() {
       notify(`موجودی «${insufficient.name}» کافی نیست؛ موجودی فعلی ${fmt(insufficient.stock)} عدد است.`);
       return;
     }
+    const supplierEvents:any[]=[];
+    const supplierPaymentRows:Entry[]=[];
+    for(const draft of supplierDrafts){
+      const name=String(draft.supplierName||"").trim();
+      if(draft.supplierAction==="record"){
+        supplierEvents.push({id:"sup-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:"supplier",kind:"record",direction:"debt",counterparty:name,amount:Math.round(draft.amount),date:draft.date,note:draft.note||draft.detail||"",createdAt:new Date().toISOString()});
+      }else{
+        const open=personAccountEvents.filter((r:any)=>r.person==="supplier"&&r.kind==="record"&&String(r.counterparty||"").trim().toLowerCase()===name.toLowerCase()).map((r:any)=>{
+          const paid=personAccountEvents.filter((p:any)=>p.person==="supplier"&&p.kind==="payment"&&p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0);
+          return {record:r,remaining:Math.max(0,Number(r.amount||0)-paid)};
+        }).filter((x:any)=>x.remaining>0);
+        const target=draft.supplierTargetId?open.find((x:any)=>String(x.record.id)===String(draft.supplierTargetId)):open.length===1?open[0]:null;
+        if(!target){notify(open.length>1?"برای این فروشنده چند مانده باز وجود دارد؛ مشخص کن پرداخت مربوط به کدام فاکتور است.":"برای این فروشنده مانده باز پیدا نشد؛ ابتدا مانده حسابش را ثبت کن.");return;}
+        if(draft.amount>target.remaining){notify("مبلغ پرداخت از مانده حساب فروشنده بیشتر است.");return;}
+        const paymentId="sup-pay-"+Date.now()+"-"+Math.random().toString(36).slice(2,8);
+        supplierEvents.push({id:paymentId,person:"supplier",kind:"payment",targetId:target.record.id,amount:Math.round(draft.amount),date:draft.date,account:draft.account,note:draft.note||draft.detail||"",createdAt:new Date().toISOString()});
+        supplierPaymentRows.push({id:Date.now()+supplierPaymentRows.length,title:"پرداخت بدهی فروشنده "+name,detail:draft.note||draft.detail||"پرداخت بابت حساب فروشنده",amount:Math.round(draft.amount),kind:"out",tag:"پرداخت بدهی",date:draft.date,account:draft.account||undefined,time:new Intl.DateTimeFormat("fa-IR",{hour:"2-digit",minute:"2-digit"}).format(new Date())});
+      }
+    }
     const now = Date.now();
-    const balanceDrafts = assistantDrafts.filter((draft) => draft.balanceAccount && draft.balanceSet !== null && draft.balanceSet !== undefined);
-    const rows: Entry[] = assistantDrafts
+    const balanceDrafts = normalDrafts.filter((draft) => draft.balanceAccount && draft.balanceSet !== null && draft.balanceSet !== undefined);
+    const rows: Entry[] = [...supplierPaymentRows,...normalDrafts
       .filter((draft) => !(draft.balanceAccount && draft.balanceSet !== null && draft.balanceSet !== undefined))
-      .map(
-        ({ balanceTarget, balanceDelta, balanceAccount, balanceSet, ...draft }, index) => ({
-          ...draft,
-          account: draft.account ?? undefined,
-          id: now + index,
-          time: new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(
-            new Date(),
-          ),
-        }),
-      );
+      .map((draft,index) => ({
+        ...((({ balanceTarget, balanceDelta, balanceAccount, balanceSet, ...rest }) => rest)(draft)),
+        account: draft.account ?? undefined,
+        id: now + index,
+        time: new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(new Date()),
+      }))];
     const cloudRows = rows.filter((row) => row.account === "cash" || row.account === "card");
     if (cloudRows.length) {
       try {
@@ -1219,6 +1518,7 @@ function Dashboard() {
       }));
     }
     setEntries((v) => [...rows, ...v]);
+    if(supplierEvents.length) setPersonAccountEvents(v=>[...supplierEvents,...v]);
     setPersonBalances((current) =>
       assistantDrafts.reduce(
         (next, draft) => {
@@ -1243,7 +1543,7 @@ function Dashboard() {
       ...c,
       {
         role: "assistant",
-        text: `${rows.length ? `${rows.length} رویداد` : ""}${balanceDrafts.length ? `${rows.length ? " و " : ""}${balanceDrafts.length} موجودی حساب` : ""} با تأیید تو ثبت شد؛ مانده حساب‌ها به‌روزرسانی شد${returnDrafts.length ? " و کالای مرجوعی به موجودی انبار برگشت" : ""}.`,
+        text: `${rows.length ? `${rows.length} رویداد` : ""}${supplierEvents.length ? `${rows.length ? " و " : ""}${supplierEvents.length} رویداد دفتر بدهی فروشنده‌ها` : ""}${balanceDrafts.length ? `${rows.length || supplierEvents.length ? " و " : ""}${balanceDrafts.length} موجودی حساب` : ""} با تأیید تو ثبت شد؛ مانده حساب‌ها به‌روزرسانی شد${returnDrafts.length ? " و کالای مرجوعی به موجودی انبار برگشت" : ""}.`,
       },
     ]);
     setAssistantDrafts([]);
@@ -1279,6 +1579,51 @@ function Dashboard() {
     }
     const incomingTags = ["فروش کارت‌خوان", "فروش نقدی", "فروش نسیه", "وصول نسیه", "سایر دریافت‌ها", "واریز به حساب"];
     const resolvedKind: Entry["kind"] = incomingTags.includes(activityTag) ? "in" : "out";
+    if (activityTag === "فروش نسیه" && !editingId) {
+      const paid = Number(creditSalePaid.replaceAll(",", "").replaceAll("٬", "")) || 0;
+      if (paid < 0 || paid > n) {
+        notify("مبلغ پرداخت‌شده باید بین صفر و مبلغ کل فروش باشد.");
+        return;
+      }
+      const now = Date.now();
+      const saleRecord: InvoiceRecord = {
+        id: now,
+        type: "sale",
+        supplier: title.trim(),
+        date: activityDate,
+        total: n,
+        paid,
+        lines: [],
+        payments: paid > 0 ? [{
+          id: now + 2,
+          amount: paid,
+          account: accountSource,
+          date: activityDate,
+        }] : [],
+      };
+      setInvoiceHistory((v) => [saleRecord, ...v]);
+      if (paid > 0) {
+        setEntries((v) => [{
+          id: now + 3,
+          title: `دریافت اولیه فروش نسیه · ${title.trim()}`,
+          detail: `پرداخت هنگام ثبت فروش به مبلغ کل ${fmt(n)} تومان · ${activityDetail.trim()}`,
+          amount: paid,
+          kind: "in",
+          time: new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" }).format(new Date()),
+          tag: "دریافت اولیه فروش نسیه",
+          date: activityDate,
+          account: accountSource,
+        }, ...v]);
+      }
+      notify(`فروش نسیه ثبت شد؛ مبلغ کل ${fmt(n)}، پرداخت ${fmt(paid)} و مانده ${fmt(n - paid)} تومان.`);
+      setShowAdd(false);
+      setEditingId(null);
+      setTitle("");
+      setAmount("");
+      setCreditSalePaid("0");
+      setActivityDetail("");
+      return;
+    }
     if (editingId) {
       setEntries((v) =>
         v.map((e) =>
@@ -1977,7 +2322,7 @@ function Dashboard() {
               <button className="btn btn-outline" onClick={() => setPage("tina")}>
                 <Bot size={17} /> پرسیدن از تینا
               </button>
-              <button className="btn btn-primary" onClick={() => { setEditingId(null); setTitle(""); setActivityDetail(""); setAmount(""); setActivityDate(todayISO()); setShowAdd(true); }}>
+              <button className="btn btn-primary" onClick={() => { setEditingId(null); setTitle(""); setActivityDetail(""); setAmount(""); setCreditSalePaid("0"); setActivityDate(todayISO()); setShowAdd(true); }}>
                 <Plus size={17} /> ثبت سریع
               </button>
             </div>}
@@ -2083,6 +2428,8 @@ function Dashboard() {
                     onClick={() => setPage("expenses")}
                     tone="rose"
                   />
+                  <Quick icon={<Wallet />} title="بدهی‌ها" desc="مانده و پرداخت هر فروشنده" onClick={() => setPage("debts")} tone="gold" />
+                  <Quick icon={<CalendarCheck />} title="کرایه مغازه" desc="جدول دوره‌ها و واریزی‌ها" onClick={() => setPage("rent")} tone="blue" />
                   <Quick
                     icon={<ArrowDownLeft />}
                     title="مرجوعی کالا"
@@ -2128,19 +2475,9 @@ function Dashboard() {
               </section>
               <section className="stats-grid">
                 <Stat icon={<Wallet />} label="موجودی کارت فروشگاه و نقدی" value={fmt(accountBalances.card + accountBalances.cash)} unit="تومان" onClick={() => openAccountEditor("all")} />
-                <Stat icon={<TrendingUp />} label="فروش ثبت‌شده" value={fmt(income)} unit="تومان" />
-                <Stat
-                  icon={<TrendingDown />}
-                  label="خرید و هزینه"
-                  value={fmt(outcome)}
-                  unit="تومان"
-                />
-                <Stat
-                  icon={<ClockIcon />}
-                  label="وجوه در راه کارت‌خوان"
-                  value={fmt(accountBalances.transit)}
-                  unit="تومان"
-                />
+                <Stat icon={<TrendingUp />} label="فروش ثبت‌شده" value={fmt(income)} unit="تومان" onClick={() => setPage("sales")} />
+                <Stat icon={<TrendingDown />} label="خرید و هزینه" value={fmt(outcome)} unit="تومان" onClick={() => setPage("expenses")} />
+                <Stat icon={<Activity />} label="طلب و بدهی" value={fmt(Math.abs(personBalances.manager) + Math.abs(personBalances.partner) + supplierDebt + creditSales)} unit="تومان" onClick={() => setPage("peopleAccounts")} />
               </section>
               <div className="dashboard-grid">
                 <section className="panel">
@@ -2209,7 +2546,7 @@ function Dashboard() {
                       <b>{draft.title}</b>
                       <small>{draft.tag}</small>
                       {draft.balanceAccount ? <label>موجودی جدید (تومان)<input type="number" inputMode="numeric" min="0" value={draft.balanceSet ?? 0} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, balanceSet: Number(e.target.value), amount: Math.max(1, Number(e.target.value)) } : item))}/></label> : <label>مبلغ (تومان)<input type="number" inputMode="numeric" min="1" value={draft.amount} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, amount: Number(e.target.value) } : item))}/></label>}
-                      <label>تاریخ<input type="date" value={draft.date} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, date: e.target.value } : item))}/></label>
+                      <label>تاریخ<PersianDateInput value={draft.date} onChange={(date) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, date } : item))}/></label>
                       {draft.balanceAccount ? <label>حساب<select value={draft.balanceAccount} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, balanceAccount: (e.target.value || null) as AccountSource | null } : item))}>
                         <option value="cash">موجودی نقدی</option><option value="card">کارت فروشگاه</option>
                       </select></label> : <label>حساب<select value={draft.account || ""} onChange={(e) => setAssistantDrafts((current) => current.map((item, i) => i === index ? { ...item, account: (e.target.value || null) as AccountSource | null } : item))}>
@@ -2395,7 +2732,9 @@ function Dashboard() {
                         entries.filter((e) => e.kind === "in" && ["فروش نقدی", "فروش کارت‌خوان", "فروش نسیه"].includes(e.tag)).forEach((e) => {
                           const row = grouped.get(e.date) || { card: 0, cash: 0, credit: 0, rows: [], invoices: [] };
                           row.rows.push(e);
-                          if (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) row.credit += e.amount;
+                          if (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) {
+                            if (!creditEntryMatchesInvoice(e, invoiceHistory)) row.credit += e.amount;
+                          }
                           else if (e.account === "cash" || e.tag.includes("نقدی")) row.cash += e.amount;
                           else if (e.account === "card" || e.account === "transit" || e.tag.includes("کارت")) row.card += e.amount;
                           grouped.set(e.date, row);
@@ -2422,7 +2761,7 @@ function Dashboard() {
                   const dayInvoices = invoiceHistory.filter((r) => r.type === "sale" && r.date === selectedSalesDate);
                   const card = dayRows.filter((e) => e.tag !== "فروش نسیه" && (e.account === "card" || e.account === "transit" || e.tag.includes("کارت"))).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account !== "cash").reduce((a,p)=>a+p.amount,0),0);
                   const cash = dayRows.filter((e) => e.tag !== "فروش نسیه" && (e.account === "cash" || e.tag.includes("نقدی"))).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account === "cash").reduce((a,p)=>a+p.amount,0),0);
-                  const credit = dayRows.filter((e) => e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
+                  const credit = dayRows.filter((e) => (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) && !creditEntryMatchesInvoice(e, dayInvoices)).reduce((sum,e)=>sum+e.amount,0) + dayInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
                   return <div className="sales-day-detail"><div className="sales-day-detail-head"><b>جزئیات {jalali(selectedSalesDate)}</b><button className="text-link" onClick={() => setSelectedSalesDate(null)}>بستن</button></div><div className="sales-day-metrics"><div><small>فروش کارت‌خوان</small><b>{fmt(card)} تومان</b></div><div><small>فروش نقدی</small><b>{fmt(cash)} تومان</b></div><div><small>فروش نسیه</small><b>{fmt(credit)} تومان</b></div><div><small>جمع فروش بدون نسیه</small><b>{fmt(card + cash)} تومان</b></div></div>{dayRows.map((e)=><button className="sales-detail-line" key={e.id} onClick={()=>setDetailEntry(e)}><span>{e.title}<small>{e.tag} · {e.time}</small></span><b>{fmt(e.amount)} تومان</b></button>)}{dayInvoices.map((r)=><div className="sales-invoice-detail" key={r.id}><b>فاکتور فروش · {r.supplier || "مشتری"}</b><small>{r.lines.map(line=>`${line.name} (${fmt(line.qty)} عدد)`).join("، ")}</small><span>کل فاکتور: {fmt(r.total)} · پرداخت‌شده: {fmt(r.paid)} · نسیه: {fmt(Math.max(0,r.total-r.paid))} تومان</span></div>)}</div>;
                 })()}
               </section>
@@ -2528,6 +2867,157 @@ function Dashboard() {
               />
             </section>
           )}
+          {page === "debts" && (() => {
+            const records=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="record");
+            const payments=personAccountEvents.filter((e:any)=>e.person==="supplier"&&e.kind==="payment");
+            const invoices=invoiceHistory.filter((i:any)=>i.type==="purchase");
+            const canonical=(value:string)=>String(value||"").trim().replace(/\s+/g," ").includes("شیروانی")?"شیروانی":String(value||"").trim().replace(/\s+/g," ");
+            const names=[...new Set([...records.map((r:any)=>canonical(r.counterparty)),...invoices.map((i:any)=>canonical(i.supplier))].filter(Boolean))];
+            const recordLeft=(r:any)=>Math.max(0,Number(r.amount||0)-payments.filter((p:any)=>p.targetId===r.id).reduce((n:number,p:any)=>n+Number(p.amount||0),0));
+            const invoiceLeft=(i:any)=>Math.max(0,Number(i.total||0)-Number(i.paid||0));
+            const recordsFor=(name:string)=>records.filter((r:any)=>canonical(r.counterparty)===name);
+            const invoicesFor=(name:string)=>invoices.filter((i:any)=>canonical(i.supplier)===name);
+            const balanceFor=(name:string)=>recordsFor(name).reduce((n:number,r:any)=>n+recordLeft(r),0)+invoicesFor(name).reduce((n:number,i:any)=>n+invoiceLeft(i),0);
+            const total=names.reduce((n:number,name:string)=>n+balanceFor(name),0);
+            const money=(v:string)=>Number(String(v||"").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬,،\s]/g,""));
+            const applySupplierPayment=(name:string)=>{
+              const key="supplier-"+name;
+              const draft=personAccountPaymentDrafts[key];
+              const amount=money(draft?.amount||"");
+              const currentBalance=balanceFor(name);
+              if(!draft||amount<=0||amount>currentBalance){notify("مبلغ پرداخت باید بیشتر از صفر و حداکثر برابر مانده کل حساب فروشنده باشد.");return;}
+              let left=amount;
+              const invoiceUpdates=new Map<number,any>();
+              for(const inv of [...invoicesFor(name)].sort((a:any,b:any)=>String(a.date).localeCompare(String(b.date)))){
+                if(left<=0)break;
+                const due=invoiceLeft(inv); if(due<=0)continue;
+                const part=Math.min(left,due);
+                const payment={id:Date.now()+amount-left,amount:part,account:supplierPaymentAccount,date:draft.date};
+                invoiceUpdates.set(inv.id,{...inv,paid:Number(inv.paid||0)+part,payments:[...(inv.payments||[]),payment]});
+                left-=part;
+              }
+              const recordPayments:any[]=[];
+              for(const rec of [...recordsFor(name)].sort((a:any,b:any)=>String(a.date).localeCompare(String(b.date)))){
+                if(left<=0)break;
+                const due=recordLeft(rec); if(due<=0)continue;
+                const part=Math.min(left,due);
+                recordPayments.push({id:"sup-pay-"+Date.now()+"-"+recordPayments.length,person:"supplier",kind:"payment",targetId:rec.id,amount:part,date:draft.date,account:supplierPaymentAccount,createdAt:new Date().toISOString()});
+                left-=part;
+              }
+              if(left>0){notify("مانده حساب هنگام ثبت تغییر کرده است؛ دوباره تلاش کن.");return;}
+              setInvoiceHistory(v=>v.map((x:any)=>invoiceUpdates.get(x.id)||x));
+              if(recordPayments.length)setPersonAccountEvents(v=>[...recordPayments,...v]);
+              setEntries(v=>[{id:Date.now()+999,title:"پرداخت بدهی فروشنده "+name,detail:"پرداخت تجمیعی از دفتر بدهی فروشنده",amount,kind:"out",time:new Date().toLocaleTimeString("fa-IR",{hour:"2-digit",minute:"2-digit"}),tag:"پرداخت بدهی",date:draft.date,account:supplierPaymentAccount},...v]);
+              setPersonAccountPaymentDrafts(v=>({...v,[key]:{amount:"",date:draft.date}}));
+              notify("پرداخت ثبت شد و بین مانده‌های قبلی فروشنده تقسیم شد.");
+            };
+            return <section className="panel">
+              <div className="panel-head"><div><h2>دفتر بدهی فروشنده‌ها</h2><p>برای هر فروشنده فقط آخرین مانده کل نمایش داده می‌شود؛ سابقه در جزئیات است.</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="account-cards"><div className="panel account-box"><span>جمع کل مانده بدهی‌ها</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد فروشنده‌ها</span><b>{fmt(names.length)} نفر</b></div></div>
+              {role==="manager"&&<div className="settlement-card"><h3>ثبت مانده حساب جدید</h3>
+                <label>نام فروشنده<input className="form-input" value={personAccountCounterparty} onChange={e=>setPersonAccountCounterparty(e.target.value)} placeholder="مثلاً شیروانی"/></label>
+                <label>مبلغ مانده (تومان)<input className="form-input" inputMode="numeric" value={personAccountAmount} onChange={e=>setPersonAccountAmount(e.target.value)} placeholder="مبلغ بدهی"/></label>
+                <label>تاریخ ثبت<PersianDateInput value={personAccountDate} onChange={setPersonAccountDate}/></label>
+                <label>توضیحات<textarea className="form-input" value={personAccountNote} onChange={e=>setPersonAccountNote(e.target.value)} placeholder="توضیحات حساب"/></label>
+                <button className="btn btn-primary" disabled={!personAccountCounterparty.trim()||money(personAccountAmount)<=0} onClick={()=>{const row={id:"sup-"+Date.now(),person:"supplier",kind:"record",direction:"debt",counterparty:personAccountCounterparty.trim(),amount:money(personAccountAmount),date:personAccountDate,note:personAccountNote.trim(),createdAt:new Date().toISOString()};setPersonAccountEvents(v=>[row,...v]);setPersonAccountCounterparty("");setPersonAccountAmount("");setPersonAccountNote("");notify("مانده حساب فروشنده ثبت شد.");}}>ثبت مانده حساب</button>
+              </div>}
+              {names.map(name=><div className="sales-day-detail supplier-account-card" key={name}>
+                <div className="sales-day-detail-head"><b>حساب {name}</b><b>آخرین مانده بدهی: {fmt(balanceFor(name))} تومان</b></div>
+                {role==="manager"&&balanceFor(name)>0&&<div className="settlement-tools">
+                  <label>مبلغ پرداختی (تومان)<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts["supplier-"+name]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,["supplier-"+name]:{amount:e.target.value,date:v["supplier-"+name]?.date||todayISO()}}))}/></label>
+                  <label>تاریخ پرداخت<PersianDateInput value={personAccountPaymentDrafts["supplier-"+name]?.date||todayISO()} onChange={date=>setPersonAccountPaymentDrafts(v=>({...v,["supplier-"+name]:{amount:v["supplier-"+name]?.amount||"",date}}))}/></label>
+                  <label>روش پرداخت<select className="form-input" value={supplierPaymentAccount} onChange={e=>setSupplierPaymentAccount(e.target.value as AccountSource)}><option value="card">کارت فروشگاه</option><option value="cash">نقدی</option></select></label>
+                  <button className="btn btn-primary" disabled={money(personAccountPaymentDrafts["supplier-"+name]?.amount||"")<=0} onClick={()=>applySupplierPayment(name)}>ثبت پرداخت</button>
+                </div>}
+                <details className="supplier-history-details">
+                  <summary>جزئیات · پرداخت‌های قبلی و سوابق حساب</summary>
+                  {recordsFor(name).map((r:any)=><div className="sales-day-detail" key={r.id}>
+                    <div className="sales-detail-line"><span>مانده ثبت‌شده · {jalali(r.date)}</span><b>{fmt(r.amount)} تومان</b></div>
+                    {r.note&&<small>توضیحات: {r.note}</small>}
+                    {payments.filter((p:any)=>p.targetId===r.id).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت · {jalali(p.date)} · {p.account==="card"?"کارت فروشگاه":p.account==="cash"?"نقدی":"نامشخص"}</span><b>{fmt(p.amount)} تومان</b></div>)}
+                  </div>)}
+                  {invoicesFor(name).map((inv:any)=><div className="sales-day-detail supplier-invoice-row" key={"inv-"+inv.id}>
+                    <div className="sales-day-detail-head"><b>فاکتور خرید · {jalali(inv.date)}</b></div>
+                    <div className="sales-detail-line"><span>مبلغ فاکتور</span><b>{fmt(inv.total)} تومان</b></div>
+                    <div className="sales-detail-line"><span>مانده فاکتور</span><b>{fmt(invoiceLeft(inv))} تومان</b></div>
+                    {(inv.payments||[]).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت · {jalali(p.date)} · {p.account==="card"?"کارت فروشگاه":p.account==="cash"?"نقدی":"نامشخص"}</span><b>{fmt(p.amount)} تومان</b></div>)}
+                  </div>)}
+                </details>
+              </div>)}
+              {names.length===0&&<p className="empty-sales">هنوز مانده حسابی ثبت نشده است.</p>}
+            </section>;
+          })()}
+          {page === "rent" && (() => {
+            const rows=entries.filter((e:any)=>e.kind==="out"&&(String(e.tag||"").includes("کرایه")||String(e.title||"").includes("کرایه")||String(e.detail||"").includes("کرایه"))).sort((a:any,b:any)=>String(a.date).localeCompare(String(b.date)));
+            const total=rows.reduce((n:number,e:any)=>n+Number(e.amount||0),0);
+            return <section className="panel">
+              <div className="panel-head"><div><h2>دفتر کرایه مغازه</h2><p>جدول پرداخت‌ها؛ برای ویرایش هر ردیف روی همان ردیف بزن.</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="account-cards"><div className="panel account-box"><span>جمع کل پرداختی کرایه</span><b>{fmt(total)} تومان</b></div><div className="panel account-box"><span>تعداد پرداخت‌ها</span><b>{fmt(rows.length)} مورد</b></div></div>
+              {role==="manager"&&<div className="settlement-card"><h3>ثبت پرداخت کرایه</h3><button className="btn btn-primary" onClick={()=>{setKind("out");setActivityTag("کرایه مغازه");setTitle("کرایه مغازه");setActivityDetail("");setAccountSource("card");setActivityDate(todayISO());setAmount("");setEditingId(null);setShowAdd(true);}}>ثبت واریزی جدید</button></div>}
+              <div className="table-wrap" style={{overflowX:"auto",width:"100%"}}>
+                <table className="data-table rent-ledger-table" style={{width:"100%",minWidth:"680px",borderCollapse:"collapse",tableLayout:"fixed"}}>
+                  <thead><tr><th style={{textAlign:"center",width:"7%"}}>ردیف</th><th style={{textAlign:"right",width:"35%"}}>دوره اجاره / توضیحات</th><th style={{textAlign:"center",width:"19%"}}>تاریخ پرداخت</th><th style={{textAlign:"center",width:"18%"}}>روش پرداخت</th><th style={{textAlign:"left",width:"21%"}}>مبلغ (تومان)</th></tr></thead>
+                  <tbody>{rows.map((e:any,i:number)=><tr key={e.id} onClick={()=>role==="manager"&&editEntry(e)} title={role==="manager"?"برای ویرایش این ردیف بزن":"اطلاعات پرداخت کرایه"} style={{cursor:role==="manager"?"pointer":"default"}}>
+                    <td style={{textAlign:"center"}}>{fmt(i+1)}</td>
+                    <td style={{textAlign:"right",whiteSpace:"normal"}}>{e.detail||e.title}</td>
+                    <td style={{textAlign:"center",whiteSpace:"nowrap"}}>{jalali(e.date)}</td>
+                    <td style={{textAlign:"center",whiteSpace:"nowrap"}}>{e.account==="card"?"کارت فروشگاه":e.account==="cash"?"نقدی":e.account==="transit"?"وجه در راه":"نامشخص"}</td>
+                    <td style={{textAlign:"left",whiteSpace:"nowrap",fontWeight:700}}>{fmt(e.amount)}</td>
+                  </tr>)}
+                  {rows.length===0&&<tr><td colSpan={5} style={{textAlign:"center"}}>هنوز پرداخت کرایه ثبت نشده است.</td></tr>}</tbody>
+                </table>
+              </div>
+            </section>;
+          })()}
+          {page === "peopleAccounts" && (() => {
+            const personLabel = personAccountPerson === "manager" ? "مدیر" : "شریک";
+            const records = personAccountEvents.filter((e:any) => e.person === personAccountPerson && e.kind === "record");
+            const payments = personAccountEvents.filter((e:any) => e.person === personAccountPerson && e.kind === "payment");
+            const remainingFor = (record:any) => Math.max(0, Number(record.amount || 0) - payments.filter((p:any) => p.targetId === record.id).reduce((n:number,p:any) => n + Number(p.amount || 0), 0));
+            const totalClaim = records.filter((r:any) => r.direction === "claim").reduce((n:number,r:any) => n + remainingFor(r), 0);
+            const totalDebt = records.filter((r:any) => r.direction === "debt").reduce((n:number,r:any) => n + remainingFor(r), 0);
+            const normalizeMoney = (v:string) => Number(String(v || "").replace(/[۰-۹]/g,d=>String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[٬,،\\s]/g,""));
+            if (personAccountView === "select") return <section className="panel"><div className="panel-head"><div><h2>طلب و بدهی</h2><p>حساب موردنظر را انتخاب کن</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div><div className="account-cards"><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("manager");setPersonAccountView("detail");}}><b>مدیر</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button><button className="panel account-box account-box-button" onClick={()=>{setPersonAccountPerson("partner");setPersonAccountView("detail");}}><b>شریک</b><small>مشاهده طلب‌ها، بدهی‌ها و پرداخت‌ها</small></button></div></section>;
+            return <section className="panel">
+              <div className="panel-head"><div><h2>دفتر حساب مدیر و شریک</h2><p>طلب‌ها، بدهی‌ها و پرداخت‌های هر شخص با تاریخ و ماندهٔ دقیق</p></div><button className="btn btn-outline" onClick={()=>setPage("home")}>بازگشت</button></div>
+              <div className="account-cards">
+                <button className={personAccountPerson==="manager"?"btn btn-primary":"btn btn-outline"} onClick={()=>setPersonAccountPerson("manager")}>مدیر</button>
+                <button className={personAccountPerson==="partner"?"btn btn-primary":"btn btn-outline"} onClick={()=>setPersonAccountPerson("partner")}>شریک</button>
+              </div>
+              <div className="account-cards">
+                <div className="panel account-box"><span>طلب از دیگران</span><b>{fmt(totalClaim)} تومان</b></div>
+                <div className="panel account-box"><span>بدهی به دیگران</span><b>{fmt(totalDebt)} تومان</b></div>
+              </div>
+              {role === "manager" && <div className="settlement-card">
+                <h3>ثبت رویداد برای {personLabel}</h3>
+                <label>نوع حساب<select className="form-input" value={personAccountDirection} onChange={e=>setPersonAccountDirection(e.target.value as "claim"|"debt")}><option value="claim">طلب از</option><option value="debt">بدهی به</option></select></label>
+                <label>نام شخص / طرف حساب<input className="form-input" value={personAccountCounterparty} onChange={e=>setPersonAccountCounterparty(e.target.value)} placeholder="نام شخص را وارد کن"/></label>
+                <label>مبلغ (تومان)<input className="form-input" inputMode="numeric" value={personAccountAmount} onChange={e=>setPersonAccountAmount(e.target.value)} placeholder="مبلغ"/></label>
+                <label>تاریخ<PersianDateInput value={personAccountDate} onChange={setPersonAccountDate}/><small className="date-hint">تاریخ شمسی: {jalali(personAccountDate)}</small></label>
+                <label>شرح (اختیاری)<input className="form-input" value={personAccountNote} onChange={e=>setPersonAccountNote(e.target.value)} placeholder="توضیحات رویداد"/></label>
+                <button className="btn btn-primary" disabled={!personAccountCounterparty.trim() || normalizeMoney(personAccountAmount)<=0} onClick={()=>{
+                  const amountValue=normalizeMoney(personAccountAmount);
+                  const row={id:"pa-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:personAccountPerson,kind:"record",direction:personAccountDirection,counterparty:personAccountCounterparty.trim(),amount:amountValue,date:personAccountDate,note:personAccountNote.trim(),createdAt:new Date().toISOString()};
+                  setPersonAccountEvents(v=>[row,...v]);setPersonAccountCounterparty("");setPersonAccountAmount("");setPersonAccountNote("");notify("رویداد حساب "+personLabel+" ثبت شد.");
+                }}>ثبت طلب / بدهی</button>
+              </div>}
+              <div className="panel-head"><h3>سوابق {personLabel}</h3></div>
+              {[...records].sort((a:any,b:any)=>String(b.date).localeCompare(String(a.date))).map((record:any)=><div className="sales-day-detail" key={record.id}>
+                <div className="sales-day-detail-head"><b>{record.direction==="claim"?"طلب از":"بدهی به"} {record.counterparty}</b><span>{jalali(record.date)}</span></div>
+                <div>مبلغ اولیه: {fmt(record.amount)} تومان</div><div>مانده: <b>{fmt(remainingFor(record))} تومان</b></div>
+                {record.note && <small>{record.note}</small>}
+                {payments.filter((p:any)=>p.targetId===record.id).map((p:any)=><div className="sales-detail-line" key={p.id}><span>پرداخت / تسویه · {jalali(p.date)}</span><b>{fmt(p.amount)} تومان</b></div>)}
+                {role==="manager" && remainingFor(record)>0 && <div className="settlement-tools"><label>مبلغ پرداخت / تسویه<input className="form-input" inputMode="numeric" value={personAccountPaymentDrafts[record.id]?.amount||""} onChange={e=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:e.target.value,date:v[record.id]?.date||todayISO()}}))}/></label><label>تاریخ پرداخت<PersianDateInput value={personAccountPaymentDrafts[record.id]?.date||todayISO()} onChange={date=>setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:v[record.id]?.amount||"",date}}))}/><small className="date-hint">تاریخ شمسی: {jalali(personAccountPaymentDrafts[record.id]?.date||todayISO())}</small></label><button className="btn btn-outline" disabled={normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")<=0 || normalizeMoney(personAccountPaymentDrafts[record.id]?.amount||"")>remainingFor(record)} onClick={()=>{
+                  const draft=personAccountPaymentDrafts[record.id];const amountValue=normalizeMoney(draft?.amount||"");if(!draft||amountValue<=0||amountValue>remainingFor(record))return;
+                  setPersonAccountEvents(v=>[{id:"pap-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:personAccountPerson,kind:"payment",targetId:record.id,amount:amountValue,date:draft.date,createdAt:new Date().toISOString()},...v]);
+                  setPersonAccountPaymentDrafts(v=>({...v,[record.id]:{amount:"",date:draft.date}}));notify("پرداخت ثبت شد و مانده به‌روزرسانی شد.");
+                }}>ثبت پرداخت</button><button className="btn btn-primary" onClick={()=>{
+                  const rest=remainingFor(record);setPersonAccountEvents(v=>[{id:"pap-"+Date.now()+"-"+Math.random().toString(36).slice(2,8),person:personAccountPerson,kind:"payment",targetId:record.id,amount:rest,date:personAccountPaymentDrafts[record.id]?.date||todayISO(),createdAt:new Date().toISOString(),note:"تسویه کامل"},...v]);notify("تسویه کامل ثبت شد.");
+                }}>تسویه کامل</button></div>}
+              </div>)}
+              {records.length===0 && <p className="empty-sales">هنوز برای {personLabel} طلب یا بدهی ثبت نشده است.</p>}
+            </section>;
+          })()}
           {page === "accounts" && (
             <>
               {role === "manager" && (
@@ -2627,12 +3117,12 @@ function Dashboard() {
                   <div className="panel account-box"><CreditCard /><span>موجودی کارت فروشگاه</span><b>{fmt(accountBalances.card)} تومان</b><small>فقط مشاهده</small></div>
                   <div className="panel account-box"><Wallet /><span>موجودی نقدی</span><b>{fmt(accountBalances.cash)} تومان</b><small>فقط مشاهده</small></div>
                 </>}
-                <div className="panel account-box">
+                <button type="button" className="panel account-box account-box-button" onClick={() => { setPersonBalanceDraft(personBalances); document.querySelector(".person-balance-editor")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>
                   <Activity />
-                  <span>وجوه در راه کارت‌خوان</span>
-                  <b>{fmt(accountBalances.transit)} تومان</b>
-                  <small>مبالغ تسویه‌نشده، در صورت ثبت جداگانه</small>
-                </div>
+                  <span>طلب و بدهی مدیر و شریک</span>
+                  <b>{fmt(Math.abs(personBalances.manager) + Math.abs(personBalances.partner))} تومان</b>
+                  <small>برای مشاهده و ویرایش حساب مدیر و شریک لمس کن</small>
+                </button>
               </div>
               <section className="panel account-obligations">
                 <div className="panel-head">
@@ -3044,12 +3534,7 @@ function Dashboard() {
                       onChange={(e) => setDiscountValue(e.target.value)}
                     />
                     <label className="field-label">مهلت پایان تخفیف</label>
-                    <input
-                      className="form-input"
-                      type="date"
-                      value={discountUntil}
-                      onChange={(e) => setDiscountUntil(e.target.value)}
-                    />
+                    <PersianDateInput value={discountUntil} onChange={setDiscountUntil}/>
                     <p className="date-hint">تاریخ شمسی: {jalali(discountUntil)}</p>
                     <button className="btn btn-primary modal-submit" onClick={saveDiscount}>
                       <Save size={16} /> ذخیره تخفیف
@@ -3089,27 +3574,28 @@ function Dashboard() {
               onEditEntry={role === "manager" ? editEntry : undefined}
               onDeleteEntry={role === "manager" ? deleteEntry : undefined}
               onDetailsEntry={setDetailEntry}
+              onEditInvoice={role === "manager" ? editInvoiceRecord : undefined}
             />
           )}
           {page === "reports" && (() => {
             const from = reportFrom <= reportTo ? reportFrom : reportTo;
             const to = reportFrom <= reportTo ? reportTo : reportFrom;
             const inRange = entries.filter((e) => e.date >= from && e.date <= to);
-            const sales = inRange.filter((e) => e.tag.includes("فروش") && !["مرجوعی فروش", "دریافت فروش"].includes(e.tag));
+            const sales = inRange.filter((e) => e.tag.includes("فروش") && !["مرجوعی فروش", "دریافت فروش", "دریافت اولیه فروش نسیه"].includes(e.tag));
             const salesInvoices = invoiceHistory.filter((r) => r.type === "sale" && r.date >= from && r.date <= to);
             const cardSales = sales.filter((e) => e.tag !== "فروش نسیه" && (e.account === "card" || e.account === "transit" || e.tag.includes("کارت"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account !== "cash").reduce((a,p)=>a+p.amount,0),0);
             const cashSales = sales.filter((e) => e.tag !== "فروش نسیه" && (e.account === "cash" || e.tag.includes("نقدی"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+(r.payments||[]).filter(p=>p.account === "cash").reduce((a,p)=>a+p.amount,0),0);
-            const creditSales = sales.filter((e) => e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
+            const creditSales = sales.filter((e) => (e.tag === "فروش نسیه" || (!e.account && e.tag.includes("نسیه"))) && !creditEntryMatchesInvoice(e, salesInvoices)).reduce((sum,e)=>sum+e.amount,0) + salesInvoices.reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0);
             const purchaseInvoices = invoiceHistory.filter((r) => r.type === "purchase" && r.date >= from && r.date <= to);
             const manualPurchases = inRange.filter((e) => ["خرید کالا", "خرید نسیه", "خرید"].includes(e.tag)).reduce((sum,e)=>sum+e.amount,0);
             const purchaseTotal = purchaseInvoices.reduce((sum,r)=>sum+r.total,0) + manualPurchases;
             const payments = inRange.filter((e) => e.kind === "out").reduce((sum,e)=>sum+e.amount,0);
             const balancesAtEnd: AccountBalances = { ...openingBalances };
-            entries.filter((e) => e.date <= to && e.account).forEach((e) => { const key = e.account as AccountSource; balancesAtEnd[key] += e.kind === "in" ? e.amount : -e.amount; });
+            entries.filter((e) => e.date <= to && e.account && !isCreditSaleFaceEntry(e)).forEach((e) => { const key = e.account as AccountSource; balancesAtEnd[key] += e.kind === "in" ? e.amount : -e.amount; });
             const supplierOutstanding = Math.max(0, invoiceHistory.filter((r)=>r.type === "purchase" && r.date <= to).reduce((sum,r)=>sum+Math.max(0,r.total-r.paid),0) + entries.filter((e)=>e.date<=to && e.tag === "خرید نسیه").reduce((sum,e)=>sum+e.amount,0) - entries.filter((e)=>e.date<=to && e.tag === "پرداخت بدهی").reduce((sum,e)=>sum+e.amount,0));
             return <section className="panel report-range-panel">
               <div className="panel-head"><div><h2>گزارش حسابداری در بازه دلخواه</h2><p>از تاریخ شروع تا تاریخ پایان؛ جمع فروش، خرید، پرداخت‌ها و مانده حساب‌ها</p></div></div>
-              <div className="report-range-fields"><label>از تاریخ<input type="date" value={reportFrom} onChange={(e)=>setReportFrom(e.target.value)}/></label><label>تا تاریخ<input type="date" value={reportTo} onChange={(e)=>setReportTo(e.target.value)}/></label></div>
+              <div className="report-range-fields"><label>از تاریخ<PersianDateInput value={reportFrom} onChange={setReportFrom}/></label><label>تا تاریخ<PersianDateInput value={reportTo} onChange={setReportTo}/></label></div>
               <div className="report-range-caption">بازه گزارش: {jalali(from)} تا {jalali(to)}</div>
               <div className="report-range-grid">
                 <div><span>فروش کارت‌خوان</span><b>{fmt(cardSales)} تومان</b></div>
@@ -3161,7 +3647,7 @@ function Dashboard() {
                   <div className="web-order-top"><div><b>{customer.name}</b><small>{customer.phone} · {customer.city || "شهر ثبت نشده"}</small></div><strong>{fmt(history.length)} سفارش</strong></div>
                   <div className="web-order-actions"><button className="btn btn-outline" onClick={() => setExpandedCustomerId(expanded ? null : customer.id)}>{expanded ? "بستن سوابق" : "مشاهده سوابق"}</button><button className="btn btn-outline" onClick={() => editing ? setEditingCustomerId(null) : startCustomerEdit(customer)}>{editing ? "انصراف" : "ویرایش اطلاعات"}</button><button className="btn btn-outline" onClick={() => archiveCustomer(customer)}>حذف مشتری</button></div>
                   {editing && <div className="shop-customer" style={{marginTop:12}}><input className="form-input" value={customerDraft.name} onChange={e=>setCustomerDraft(v=>({...v,name:e.target.value}))} placeholder="نام مشتری"/><input className="form-input" value={customerDraft.phone} onChange={e=>setCustomerDraft(v=>({...v,phone:e.target.value}))} placeholder="شماره موبایل"/><input className="form-input" value={customerDraft.city} onChange={e=>setCustomerDraft(v=>({...v,city:e.target.value}))} placeholder="شهر"/><input className="form-input" value={customerDraft.address} onChange={e=>setCustomerDraft(v=>({...v,address:e.target.value}))} placeholder="آدرس"/><button className="btn btn-primary" onClick={()=>saveCustomerEdit(customer.id)}>ذخیره تغییرات</button></div>}
-                  {expanded && <div style={{marginTop:14}}><b>سوابق سفارش‌ها</b>{history.length ? history.map(o=><div key={o.id} className="web-order-lines"><span>سفارش · {new Date(o.createdAt).toLocaleDateString("fa-IR")} · {o.status}</span><b>{fmt(o.total)} تومان</b></div>) : <p>سفارشی برای این مشتری ثبت نشده.</p>}<b style={{display:"block",marginTop:12}}>درخواست کالا</b>{customerRequests.length ? customerRequests.map((r:any)=><div key={r.id} className="web-order-lines"><span>{r.product_name} · {r.status}</span><small>{new Date(r.created_at).toLocaleDateString("fa-IR")}</small></div>) : <p>درخواست کالایی ثبت نشده.</p>}</div>}
+                  {expanded && <div style={{marginTop:14}}><b>سوابق سفارش‌ها</b>{history.length ? history.map(o=><div key={o.id} className="web-order-lines"><span>سفارش · {new Date(o.createdAt).toLocaleDateString("fa-IR-u-ca-persian")} · {o.status}</span><b>{fmt(o.total)} تومان</b></div>) : <p>سفارشی برای این مشتری ثبت نشده.</p>}<b style={{display:"block",marginTop:12}}>درخواست کالا</b>{customerRequests.length ? customerRequests.map((r:any)=><div key={r.id} className="web-order-lines"><span>{r.product_name} · {r.status}</span><small>{new Date(r.created_at).toLocaleDateString("fa-IR-u-ca-persian")}</small></div>) : <p>درخواست کالایی ثبت نشده.</p>}</div>}
                 </article>;
               })}</div>}
             </section>
@@ -3193,13 +3679,13 @@ function Dashboard() {
                       {req.note && <div className="online-customer-address"><b>برند / توضیحات</b><span style={{whiteSpace:"pre-wrap"}}>{req.note}</span></div>}
                       {req.image_data && <div className="online-receipt"><div><b>عکس کالای درخواستی</b><small>برای بزرگ‌نمایی لمس کن</small></div><button type="button" className="request-image-open" onClick={() => setExpandedRequestImage(req.image_data)} aria-label="بزرگ‌نمایی عکس کالای درخواستی"><img src={req.image_data} alt="عکس کالای درخواستی" className="shop-request-preview" /></button></div>}
                       <div className="web-order-actions online-order-actions">
-                        <span className="soft-badge">{new Date(req.created_at).toLocaleString("fa-IR")}</span>
+                        <span className="soft-badge">{new Date(req.created_at).toLocaleString("fa-IR-u-ca-persian")}</span>
                         {role === "manager" && req.status === "pending" && <><button className="btn btn-order-approve" onClick={() => reviewMissingRequest(req, "approved")}><Check size={15}/> تأیید</button><button className="btn btn-order-reject" onClick={() => reviewMissingRequest(req, "rejected")}><X size={15}/> رد</button></>}
                         <button className="btn btn-outline" onClick={async()=>{const token=authSessionRef.current.access_token;try{const rows=await rest(`/rest/v1/customer_product_request_messages?select=id,sender_role,message,created_at&request_id=eq.${req.id}&order=created_at.asc`,{},token);setRequestChatMessages(v=>({...v,[req.id]:rows||[]}));setRequestChatOpen(v=>v===req.id?null:req.id)}catch{notify("گفت‌وگو بارگذاری نشد.")}}}><MessageCircle size={16}/> گفت‌وگو</button>
                         <button className="btn btn-outline" onClick={async()=>{try{await rest(`/rest/v1/customer_product_requests?id=eq.${req.id}`,{method:"DELETE"},authSessionRef.current.access_token);setCloudRequests(v=>v.filter(x=>x.id!==req.id));notify("درخواست حذف شد.")}catch{notify("حذف درخواست انجام نشد.")}}}>حذف درخواست</button>
                       </div>
                       {expandedRequestImage && <div className="request-image-viewer" role="dialog" aria-modal="true" aria-label="نمایش بزرگ عکس کالا" onClick={() => setExpandedRequestImage(null)}><button type="button" onClick={() => setExpandedRequestImage(null)}>بستن تصویر <X size={18}/></button><img src={expandedRequestImage} alt="عکس بزرگ کالای درخواستی" onClick={event => event.stopPropagation()} /></div>}
-                      {requestChatOpen===req.id&&<div className="panel" style={{marginTop:12,padding:12,background:"var(--surface-2,#f8fafc)"}}><b>گفت‌وگو با {customer?.name||"مشتری"}</b><div style={{display:"grid",gap:8,maxHeight:260,overflowY:"auto",margin:"10px 0"}}>{(requestChatMessages[req.id]||[]).map((m:any)=><div key={m.id} style={{justifySelf:m.sender_role==="manager"?"start":"end",maxWidth:"85%",padding:10,borderRadius:12,background:m.sender_role==="manager"?"#dcfce7":"#e0e7ff"}}><small>{m.sender_role==="manager"?"شما":"مشتری"} · {new Date(m.created_at).toLocaleString("fa-IR")}</small><div style={{whiteSpace:"pre-wrap"}}>{m.message}</div></div>)}</div><textarea value={requestChatDrafts[req.id]||""} onChange={e=>setRequestChatDrafts(v=>({...v,[req.id]:e.target.value}))} placeholder="پاسخ، توضیح موجودی یا سؤال خود را بنویسید…"/><button className="btn btn-primary" disabled={requestChatSending===req.id||!(requestChatDrafts[req.id]||"").trim()} onClick={async()=>{const msg=(requestChatDrafts[req.id]||"").trim();setRequestChatSending(req.id);try{await rest("/rest/v1/customer_product_request_messages",{method:"POST",body:JSON.stringify({request_id:req.id,sender_role:"manager",message:msg})},authSessionRef.current.access_token);const rows=await rest(`/rest/v1/customer_product_request_messages?select=id,sender_role,message,created_at&request_id=eq.${req.id}&order=created_at.asc`,{},authSessionRef.current.access_token);setRequestChatMessages(v=>({...v,[req.id]:rows||[]}));setRequestChatDrafts(v=>({...v,[req.id]:""}));notify("پیام برای مشتری ارسال شد.")}catch{notify("ارسال پیام انجام نشد.")}finally{setRequestChatSending(null)}}}>ارسال پیام</button></div>}
+                      {requestChatOpen===req.id&&<div className="panel" style={{marginTop:12,padding:12,background:"var(--surface-2,#f8fafc)"}}><b>گفت‌وگو با {customer?.name||"مشتری"}</b><div style={{display:"grid",gap:8,maxHeight:260,overflowY:"auto",margin:"10px 0"}}>{(requestChatMessages[req.id]||[]).map((m:any)=><div key={m.id} style={{justifySelf:m.sender_role==="manager"?"start":"end",maxWidth:"85%",padding:10,borderRadius:12,background:m.sender_role==="manager"?"#dcfce7":"#e0e7ff"}}><small>{m.sender_role==="manager"?"شما":"مشتری"} · {new Date(m.created_at).toLocaleString("fa-IR-u-ca-persian")}</small><div style={{whiteSpace:"pre-wrap"}}>{m.message}</div></div>)}</div><textarea value={requestChatDrafts[req.id]||""} onChange={e=>setRequestChatDrafts(v=>({...v,[req.id]:e.target.value}))} placeholder="پاسخ، توضیح موجودی یا سؤال خود را بنویسید…"/><button className="btn btn-primary" disabled={requestChatSending===req.id||!(requestChatDrafts[req.id]||"").trim()} onClick={async()=>{const msg=(requestChatDrafts[req.id]||"").trim();setRequestChatSending(req.id);try{await rest("/rest/v1/customer_product_request_messages",{method:"POST",body:JSON.stringify({request_id:req.id,sender_role:"manager",message:msg})},authSessionRef.current.access_token);const rows=await rest(`/rest/v1/customer_product_request_messages?select=id,sender_role,message,created_at&request_id=eq.${req.id}&order=created_at.asc`,{},authSessionRef.current.access_token);setRequestChatMessages(v=>({...v,[req.id]:rows||[]}));setRequestChatDrafts(v=>({...v,[req.id]:""}));notify("پیام برای مشتری ارسال شد.")}catch{notify("ارسال پیام انجام نشد.")}finally{setRequestChatSending(null)}}}>ارسال پیام</button></div>}
                     </article>;
                   })}
                 </div>
@@ -3559,6 +4045,7 @@ function Dashboard() {
               value={activityTag}
               onChange={(e) => {
                 setActivityTag(e.target.value);
+                if (e.target.value !== "فروش نسیه") setCreditSalePaid("0");
                 if (e.target.value === "فروش نقدی") setAccountSource("cash");
                 else if (e.target.value === "فروش کارت‌خوان") setAccountSource("card");
                 else if (
@@ -3630,31 +4117,56 @@ function Dashboard() {
               onChange={(e) => setActivityDetail(e.target.value)}
               placeholder="تعداد، شماره فاکتور، نام مشتری یا توضیح دیگر"
             />
-            <label className="field-label">{activityTag === "مرجوعی فروش" ? "حساب بازپرداخت وجه مشتری" : "منبع دریافت / پرداخت"}</label>
-            <select
-              className="form-input"
-              value={accountSource}
-              onChange={(e) => setAccountSource(e.target.value as AccountSource)}
-            >
-              <option value="cash">موجودی نقدی</option>
-              <option value="card">کارت فروشگاه</option>
-              {activityTag !== "مرجوعی فروش" && <option value="transit">وجوه در راه کارت‌خوان</option>}
-            </select>
-            <label className="field-label">مبلغ به تومان</label>
+            {activityTag !== "فروش نسیه" && (
+              <>
+                <label className="field-label">{activityTag === "مرجوعی فروش" ? "حساب بازپرداخت وجه مشتری" : "منبع دریافت / پرداخت"}</label>
+                <select
+                  className="form-input"
+                  value={accountSource}
+                  onChange={(e) => setAccountSource(e.target.value as AccountSource)}
+                >
+                  <option value="cash">موجودی نقدی</option>
+                  <option value="card">کارت فروشگاه</option>
+                  {activityTag !== "مرجوعی فروش" && <option value="transit">وجوه در راه کارت‌خوان</option>}
+                </select>
+              </>
+            )}
+            <label className="field-label">{activityTag === "فروش نسیه" ? "مبلغ کل فروش به تومان" : "مبلغ به تومان"}</label>
             <input
               className="form-input"
               inputMode="numeric"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder="مبلغ را وارد کن"
+              placeholder={activityTag === "فروش نسیه" ? "مثلاً ۲۴۰۰۰۰۰" : "مبلغ را وارد کن"}
             />
+            {activityTag === "فروش نسیه" && (
+              <>
+                <label className="field-label">مبلغی که مشتری پرداخت کرده</label>
+                <input
+                  className="form-input"
+                  inputMode="numeric"
+                  value={creditSalePaid}
+                  onChange={(e) => setCreditSalePaid(e.target.value)}
+                  placeholder="مثلاً ۴۷۰۰۰۰؛ اگر چیزی نداده صفر"
+                />
+                {Number(creditSalePaid.replaceAll(",", "").replaceAll("٬", "")) > 0 && (
+                  <>
+                    <label className="field-label">حساب دریافت مبلغ پرداخت‌شده</label>
+                    <select className="form-input" value={accountSource} onChange={(e) => setAccountSource(e.target.value as AccountSource)}>
+                      <option value="cash">موجودی نقدی</option>
+                      <option value="card">کارت فروشگاه</option>
+                      <option value="transit">وجوه در راه کارت‌خوان</option>
+                    </select>
+                  </>
+                )}
+                <div className="invoice-total">
+                  <span>مانده نسیه مشتری</span>
+                  <b>{fmt(Math.max(0, (Number(amount.replaceAll(",", "").replaceAll("٬", "")) || 0) - (Number(creditSalePaid.replaceAll(",", "").replaceAll("٬", "")) || 0)))} تومان</b>
+                </div>
+              </>
+            )}
             <label className="field-label">تاریخ فعالیت</label>
-            <input
-              className="form-input"
-              type="date"
-              value={activityDate}
-              onChange={(e) => setActivityDate(e.target.value)}
-            />
+            <PersianDateInput value={activityDate} onChange={setActivityDate}/>
             <small className="date-hint">تاریخ شمسی: {jalali(activityDate)}</small>
             <p className="modal-note">
               <CircleHelp size={15} /> {activityTag === "مرجوعی فروش" ? "مبلغ بازپرداخت از حساب انتخاب‌شده کسر و تعداد کالای مرجوعی دوباره به موجودی انبار اضافه می‌شود." : "پرداخت خرید از کارت فروشگاه یا موجودی نقدی انتخاب‌شده کسر می‌شود."}
@@ -3867,6 +4379,12 @@ function jalaliToISO(value: string) {
   }
   return value;
 }
+function jalaliInputValue(iso: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return ""; const p=jalaliParts(new Date(iso+"T12:00:00")); return `${p.year}/${String(p.month).padStart(2,"0")}/${String(p.day).padStart(2,"0")}`.replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]); }
+function PersianDateInput({value,onChange,className="form-input"}:{value:string;onChange:(iso:string)=>void;className?:string}) {
+ const [draft,setDraft]=useState(()=>jalaliInputValue(value)); const [invalid,setInvalid]=useState(false);
+ useEffect(()=>{setDraft(jalaliInputValue(value));setInvalid(false);},[value]);
+ return <span className="persian-date-field"><input className={className} type="text" inputMode="numeric" dir="ltr" lang="fa" autoComplete="off" placeholder="۱۴۰۵/۰۹/۲۲" value={draft} aria-invalid={invalid} onChange={e=>{setDraft(e.target.value);setInvalid(false);}} onBlur={()=>{if(!draft.trim()){onChange("");setInvalid(false);return;} const converted=jalaliToISO(faDigits(draft).replace(/[.\-]/g,"/").trim()); if(/^\d{4}-\d{2}-\d{2}$/.test(converted)){onChange(converted);setDraft(jalaliInputValue(converted));setInvalid(false);}else setInvalid(true);}}/><small className={invalid?"date-hint date-error":"date-hint"}>{invalid?"تاریخ شمسی معتبر نیست؛ نمونه: ۱۴۰۵/۰۹/۲۲":"تاریخ شمسی · سال/ماه/روز"}</small></span>;
+}
 function parseFinancialMessage(message: string): AssistantDraft[] {
   const normalized = message
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
@@ -4052,6 +4570,7 @@ function CalendarView({
   onEditEntry,
   onDeleteEntry,
   onDetailsEntry,
+  onEditInvoice,
 }: {
   entries: Entry[];
   invoices: InvoiceRecord[];
@@ -4060,6 +4579,7 @@ function CalendarView({
   onEditEntry?: (e: Entry) => void;
   onDeleteEntry?: (e: Entry) => void;
   onDetailsEntry?: (e: Entry) => void;
+  onEditInvoice?: (r: InvoiceRecord) => void;
 }) {
   const [anchor, setAnchor] = useState(todayISO());
   const anchorDate = new Date(`${anchor}T12:00:00`);
@@ -4092,7 +4612,7 @@ function CalendarView({
         const key = e.tag || "سایر رویدادها";
         const g = map.get(key) || { count: 0, income: 0, outcome: 0 };
         g.count++;
-        if (e.kind === "in") g.income += e.amount;
+        if (e.kind === "in") g.income += receivedEntryAmount(e);
         else g.outcome += e.amount;
         map.set(key, g);
         return map;
@@ -4101,7 +4621,7 @@ function CalendarView({
   );
   const dayIncome = selectedEntries
     .filter((e) => e.kind === "in")
-    .reduce((a, e) => a + e.amount, 0);
+    .reduce((a, e) => a + receivedEntryAmount(e), 0);
   const dayOutcome = selectedEntries
     .filter((e) => e.kind === "out")
     .reduce((a, e) => a + e.amount, 0);
@@ -4189,9 +4709,10 @@ function CalendarView({
                 <span>فروش نسیه</span>
                 <b>
                   {fmt(
-                    selectedEntries
-                      .filter((e) => e.tag === "فروش نسیه")
-                      .reduce((a, e) => a + e.amount, 0),
+                    legacyCreditEntriesTotal(selectedEntries, selectedInvoices) +
+                    selectedInvoices
+                      .filter((r) => r.type === "sale")
+                      .reduce((a, r) => a + Math.max(0, r.total - r.paid), 0),
                   )}{" "}
                   تومان
                 </b>
@@ -4241,6 +4762,11 @@ function CalendarView({
               پرداخت‌شده: {fmt(record.paid)} · مانده: {fmt(Math.max(0, record.total - record.paid))}{" "}
               تومان
             </small>
+            {onEditInvoice && (
+              <button className="btn btn-outline calendar-invoice-edit" onClick={() => onEditInvoice(record)}>
+                <Edit3 size={15} /> ویرایش جزئیات فاکتور
+              </button>
+            )}
             {record.lines.map((line) => (
               <div className="sale-line" key={line.id}>
                 <span>
@@ -4417,13 +4943,8 @@ function InvoicePanel({
                   placeholder="نام مشتری"
                 />
                 <label className="field-label">تاریخ فاکتور</label>
-                <input
-                  className="form-input"
-                  type="date"
-                  value={invoiceDate}
-                  onChange={(e) => setInvoiceDate(e.target.value)}
-                />
-                <small className="date-hint">{jalali(invoiceDate)}</small>
+                <PersianDateInput value={invoiceDate} onChange={setInvoiceDate}/>
+                
               </>
             )}
             <div className="invoice-lines">
@@ -4514,13 +5035,8 @@ function InvoicePanel({
                   placeholder="نام فروشنده / تأمین‌کننده"
                 />
                 <label className="field-label">تاریخ خرید</label>
-                <input
-                  className="form-input"
-                  type="date"
-                  value={invoiceDate}
-                  onChange={(e) => setInvoiceDate(e.target.value)}
-                />
-                <small className="date-hint">{jalali(invoiceDate)}</small>
+                <PersianDateInput value={invoiceDate} onChange={setInvoiceDate}/>
+                
               </div>
             )}
             <div className="invoice-total">
